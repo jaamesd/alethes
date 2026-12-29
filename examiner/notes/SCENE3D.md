@@ -95,7 +95,8 @@ other half by under 2.5 px. Before, only what was followed on the wall beside it
    `reflected` outlines the person in the mirror, prompted by where the geometry says they must appear.
    **The wall.** A still room in a still mirror is a still scene behind the wall, so `wallpath` runs COLMAP on the pictures of the mirror's side as they
    are, the person masked. `tiewall` then repeats the adjustment with the wall's points as things seen directly and the points behind it
-   as things seen in the mirror, and keeps the answer only if the room, the reflections and the codes fit as well as before. The mirror's frame has the same ornament along its top and
+   as things seen in the mirror, and keeps the answer only if the room, the reflections and the codes fit as well as before. Each step of the adjustment
+   solves for the points one by one given the phone's path, then for the path (`stepped` in `tie.py`): the same answer in a sixth of the time. The mirror's frame has the same ornament along its top and
    down its side: matches turned otherwise than the motion sensor says are taken out first (`upright` in `attempts.py`). A picture that shows little but the
    frame can slide along its ornament, which repeats: where the room knows its place well and `wallpath` has it over 3 cm elsewhere, what it saw on the wall is left out (`slipped` in `tie.py`). A lens zooms in by about
    1 % when it focuses on the near wall. Newer recordings say so frame by frame (`focal` in capture.json) and `film` evens the pictures; for older ones
