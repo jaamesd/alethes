@@ -753,3 +753,33 @@ Two dark shapes in the shower that came with the pictures filmed in passing are 
 ## Light patches in a dark room
 
 In a recording made in the dark, the view from the front camera had light grey patches with hard edges where nothing was filmed. The viewer had left those places partly clear, and the light page behind it shone through. What is not filmed is now always covered, by the blur of the room alone.
+
+## Arms that were not there from the side
+
+The free hand hung in front of the chest, and the arm with the phone was a row of flakes. Two causes. The skeleton had the free arm's depth from guesses: the body model
+puts an arm that leaves the picture on the picture's rim, and says so with full confidence. Those points are now left out, the hands in the pictures filmed directly are used as well, and the
+measured depth of palm and wrist weighs more. The free palm went from 17 cm off both cameras' measurement to 1.2 cm in one clip. Joints in the glass are 0.4 cm further off for it. And only one side of the
+forearm was ever filmed; the other is filled in now.
+
+Tried and left: placing the hand by two fixed points (19 cm off); holding the arm more tightly to the measured depth (no gain); a weak pull (no visible effect); averaging the
+colours beside a gap (beige and pink patches, from the wall behind the outermost pieces); the nearest filmed colour (bare skin where the sleeve is).
+Still wrong: an arm that no camera sees for a while is a guess.
+
+## A reflection half as bright as filmed
+
+The page drew the room in the glass dark and hazy in one clip. Neither the light nor the glass was at fault: about 215 pieces beside the camera, far outside its picture, were smeared across all of it, up to
+12000 px wide. The renderer used in training flattens such a piece as if it stood at the picture's edge, and drops those wider than the picture. The page did neither, and now does both.
+
+| dB as drawn, frames kept out | before | same rule as in training | and light from the film |
+|---|---|---|---|
+| dim room, front camera, room in the glass | 12.8 | 18.7 | 20.0 |
+| dim room, front camera, person in the glass | 17.3 | 16.0 | 19.3 |
+| dim room, front camera, room direct | 17.3 | 23.7 | 23.7 |
+| dim room, rear camera, room in the glass | 16.8 | 17.9 | 17.9 |
+| bright room, front camera, room in the glass | 21.3 | 21.9 | 23.8 |
+| second clip there, front camera, room in the glass | 23.4 | 23.5 | 23.8 |
+| second clip there, rear camera, room in the glass | 26.2 | 26.4 | 27.3 |
+
+The person got darker by accident before: the smear lay over them too. Their light had been measured on the head alone; the body, which the phone shades, now has its own.
+
+Light with a free shift cost the bright room 0.8 dB, because the page clips dark pieces one by one; the shift is held near nothing.

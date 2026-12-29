@@ -77,10 +77,13 @@ void main() {
   if (x.z < .05) return;
   if (metre > 0. && i >= heads) { s.w *= smoothstep(.08, .13, x.z / metre); if (s.w <= 0.) return; } // a finger right before the lens would veil the whole picture
   mat3 m = rc * r; m[0] *= s.x; m[1] *= s.y; m[2] *= s.z;
-  vec3 u = vec3(lens.x / x.z, 0, -lens.x * x.x / (x.z * x.z)), v = vec3(0, lens.y / x.z, -lens.y * x.y / (x.z * x.z));
+  // a piece far beside the picture is flattened as if at its edge, as in training: else it smears across all of it
+  vec2 edge = .65 * film / lens.xy, slant = clamp(x.xy / x.z, -edge, edge);
+  vec3 u = vec3(lens.x / x.z, 0, -lens.x * slant.x / x.z), v = vec3(0, lens.y / x.z, -lens.y * slant.y / x.z);
   vec3 mu = u * m, mv = v * m;
   float A = dot(mu, mu) + px, B = dot(mu, mv), D = dot(mv, mv) + px;
   float mid = .5 * (A + D), off = length(vec2(.5 * (A - D), B)), l1 = mid + off, l2 = max(mid - off, .5 * px);
+  s.w *= 1. - smoothstep(1., 1.15, 3. * sqrt(l1) / max(film.x, film.y)); if (s.w <= 0.) return; // nor were pieces wider than the picture drawn in training
   vec2 e = abs(B) > 1e-6 ? normalize(vec2(B, l1 - A)) : (A >= D ? vec2(1, 0) : vec2(0, 1));
   vec2 p = vec2(lens.x * x.x / x.z + lens.z, lens.y * x.y / x.z + lens.w);
   float reach = 3. * sqrt(min(l1, 4e5));
@@ -456,7 +459,7 @@ export function reach(s, at, more = 0.35) {
   return { yaw: [Math.max(-1.35, Math.min(-side, of(0.02) - more)), Math.min(1.35, Math.max(side, of(0.98) + more))], pitch: [-0.2, 0.6] };
 }
 /** Gains of room and person in the glass and what is added to each: one a colour where the scene tells their tints */
-export const inGlass = (q) => (q.length < 10 ? q : [[4, 5, 6].map((i) => q[0] * q[i]), [7, 8, 9].map((i) => q[1] * q[i]), q[2], q[3]]);
+export const inGlass = (q) => (q.length < 10 ? q : [[4, 5, 6].map((i) => q[0] * q[i]), [7, 8, 9].map((i) => q[1] * q[i]), q[2], q[3], ...(q.length < 13 ? [] : [q.slice(10, 13)])]); // a body's own light last
 
 /** Which side shows more of the room as it was filmed: 1 or -1. Large pieces, and few of them, only fill gaps. */
 export function better(g, at) {
@@ -593,10 +596,10 @@ export async function openScene(canvas, base, told, signal) {
     }
     if (s.coef) gl.uniform1fv(loc.coef, v("coef"));
     // Gains of room and person, one or one a colour, and what is added through a camera's own eyes. That was reckoned for the head, which has some added already; a body lit on its own account has not.
-    const lit = (r, q, up = 0, deep = null) => {
+    const lit = (r, q, up = 0, deep = null, low = null) => { // low: the body's, with nothing added
       const by = (k, i) => k[i] ?? k, less = [3, 4, 5].map((i) => (deep == null ? 0 : person[i] - below[i])); gl.useProgram(p);
-      gl.uniform3fv(loc.gain, [...room.slice(0, 3).map((x, i) => (1 + x) * by(r, i) - 1), ...[person, below].flatMap((l) => l.slice(0, 3).map((x, i) => (1 + x) * by(q, i) - 1))]);
-      gl.uniform3fv(loc.lift, [...room.slice(3).map((x, i) => x * by(r, i) + up), ...person.slice(3).map((x, i) => x * by(q, i) + (deep ?? 0)), ...below.slice(3).map((x, i) => (x + less[i]) * by(q, i) + (deep ?? 0))]);
+      gl.uniform3fv(loc.gain, [...room.slice(0, 3).map((x, i) => (1 + x) * by(r, i) - 1), ...[person, below].flatMap((l, k) => l.slice(0, 3).map((x, i) => (1 + x) * by((k && low) || q, i) - 1))]);
+      gl.uniform3fv(loc.lift, [...room.slice(3).map((x, i) => x * by(r, i) + up), ...person.slice(3).map((x, i) => x * by(q, i) + (deep ?? 0)), ...below.slice(3).map((x, i) => (low ? x * low[i] : (x + less[i]) * by(q, i) + (deep ?? 0)))]);
     };
     lit(1, 1);
     gl.uniform1f(loc.px, 0.3);

@@ -99,7 +99,7 @@ other half by under 2.5 px. Before, only what was followed on the wall beside it
    down its side: matches turned otherwise than the motion sensor says are taken out first (`upright` in `attempts.py`). A picture that shows little but the
    frame can slide along its ornament, which repeats: where the room knows its place well and `wallpath` has it over 3 cm elsewhere, what it saw on the wall is left out (`slipped` in `tie.py`). A lens zooms in by about
    1 % when it focuses on the near wall. Newer recordings say so frame by frame (`focal` in capture.json) and `film` evens the pictures; for older ones
-   the adjustment finds one factor per camera and `tiewall` evens them.
+   the adjustment finds one factor per camera and `even` evens them, the outlines and the parts of the person with them.
    A picture that is made smaller so has a rim that was never filmed, its last pixel repeated: about 27 px at the sides and 48 at top and bottom of 720 x 1280 for the rear camera of R3. It teaches nothing, neither the room nor the wall's own picture (`frame.py`). `wallside` finds
    the wall's plane and the glass's edges, blends one picture of the wall at 0.8 mm a pixel, and takes for glass whatever a reflection was seen through, by its own points and by those of the adjustment. Pictures from quick turns, which the wall's reconstruction leaves out, are laid by the solve; one placed only by the other camera must first
    agree with wall already known. Where no frame was tracked (under 30 points) and at least half the pictures, and no fewer than 8, put the phone's reflection at about the right depth (under 2.4 times too far), the glass reaches as far as pictures have something well behind its plane
@@ -119,6 +119,9 @@ other half by under 2.5 px. Before, only what was followed on the wall beside it
    the camera's exposure, which is taken off the person too, so what stays is the light that fell on them. Every eighth frame is kept out of the fit for the score, so its movement and
    light come from the frames around it. Seen through one of the phone's own cameras the glass is as bright as it was filmed: the room by a factor and a shift from its points filmed both ways (one factor alone is 25 to 60 % further off), the person by the light found in the fit, each with its tint. This holds for every mirror, with a wall found round it or not. Loose pieces near the phone's path and apart from the body go, and odd colours
    in the hair take the tone around them.
+9. **Joining** (`join`). Two things are made last, from the finished scene. Skin that no picture showed, within 7 cm of skin that was filmed, is filled in (`healed`): it lies on the
+   skeleton's skin, takes the middle colour of the same limb at the same height, and is drawn only when one looks from beside, never through the phone's cameras. And
+   the light in the glass of the room, and of the body, is told by drawing each through it and holding that against the film (`inglass.py`), in place of the export's guess from its points.
 
 Frames whose depth is tied to the room paint the room. So do frames in which at least eight room points place the camera
 though the learned depth did not fit: they give colour, not depth. Learned depth also takes the bare ceiling round a head for part of it, so what it puts

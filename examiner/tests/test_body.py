@@ -64,6 +64,7 @@ for i in range(n):
             B[k].append(v)
 V, B = {k: np.array(v) for k, v in V.items()}, {k: np.array(v) for k, v in B.items()}
 B.update(names=np.array(names), parents=parents, rest=rest)
+V["t"] = np.arange(n) / 15
 h = names.index("head")
 headR = G[:, h] @ Ro.from_euler("x", 0.2).as_matrix()
 headC = true[:, h] + np.einsum("nij,j->ni", headR, [0, 0.03, 0.06])
@@ -103,6 +104,20 @@ for h_ in (None, H):
     errors.append(np.median(100 * np.linalg.norm(a3 - true, axis=2)[:, low]))
 print(f"lower arms off by cm: {errors[0]:.2f} without the hands' points, {errors[1]:.2f} with them; held by {held}")
 assert min(kept, key=lambda s: kept[s][1]) == "R" and set(held.values()) == {"R"} and errors[1] < 2 and errors[1] < 0.5 * errors[0]
+
+# the free arm read as held out in every picture, its wrist's distance measured in half of them
+H0, L0 = dict(H, s=np.where(np.isin(np.arange(133), [5, 7, 9, *range(91, 112)]), 0, H["s"])), [k for k, b in enumerate(names) if b.split(".")[0] in arm[2:] and b.endswith(".L")]
+out = dict(B, rot=B["rot"].copy(), j2d=B["j2d"].copy())
+for q in np.flatnonzero(V["mirror"]):
+    out["rot"][q][L0] = V["R"][q] @ Ro.from_euler("x", 0.9).as_matrix() @ V["R"][q].T @ out["rot"][q][L0]
+wl = names.index("wrist.L")
+deep = np.array([(k, 0, 2, ((true[V["i"][q], wl] - V["C"][q]) @ V["R"][q].T)[2] + rng.normal(0, 0.02), 0.06) for k, q in enumerate(H["q"]) if k % 2])
+wrong = []
+for d_ in (None, deep):
+    _, a4, _, _ = fit(out, V, (headR, headC), (pr, pc, np.ones(n, bool)), hold, steps=600, hands=dict(H0, s=np.where(H0["s"] > 0, H0["s"], 2.6 * (np.arange(133) == 9))), middle=middle, deep=d_, say=lambda *x, **y: None)
+    wrong.append(np.median(100 * np.abs(a4 - true)[:, wl, 2]))
+print(f"free wrist's distance off by cm: {wrong[0]:.1f} as guessed, {wrong[1]:.1f} with learned depth")
+assert wrong[1] < 4 and wrong[1] < 0.5 * wrong[0]
 
 # places on it: to rest and back again
 skin = np.concatenate([rest[k, :3, 3] + rng.normal(0, 0.03, (60, 3)) for k in range(len(names))]) * size

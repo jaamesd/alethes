@@ -36,7 +36,7 @@ def on_phone(V, hands, phone, hold, h, side):
     out, sure = [], []
     for q, kp, s in zip(hands["q"], hands["kp"], hands["s"]):
         i = int(V["i"][q])
-        if hold[i] != h or not known[i]:
+        if hold[i] != h or not known[i] or not V["mirror"][q]:  # the phone's own cameras do not see where on it a hand lies
             continue
         p = slice(91 + 21 * side, 112 + 21 * side)
         ray = np.c_[(kp[p] - V["K"][q][:2, 2]) / [V["K"][q][0, 0], V["K"][q][1, 1]], np.ones(21)] @ V["R"][q]
@@ -62,7 +62,7 @@ def before_it(V, hands, phone, hold, h, side, middle):
     told = [np.zeros((0, 21))] * 2
     for q, kp, s, shows in zip(hands["q"], hands["kp"], hands["s"], hands["shows"]):
         i = int(V["i"][q])
-        if hold[i] != h or not known[i]:
+        if hold[i] != h or not known[i] or not V["mirror"][q]:  # the phone's own cameras do not see where on it a hand lies
             continue
         p = slice(91 + 21 * side, 112 + 21 * side)
         ray = np.c_[(kp[p] - V["K"][q][:2, 2]) / [V["K"][q][0, 0], V["K"][q][1, 1]], np.ones(21)] @ V["R"][q] @ R[i]
@@ -76,6 +76,48 @@ def before_it(V, hands, phone, hold, h, side, middle):
     many = (t != 0).sum(0)
     mean = t.sum(0) / np.maximum(many, 1)
     return np.where(many >= 5, np.sign(mean) * (np.abs(mean) > 0.4), 0.0), 2 * out - 1
+
+
+def visible(hands, side):
+    """How surely each picture of hands.npz shows that side's lower arm, 0 to 1"""
+    p = [7 + side, 9 + side]
+    palm = [91 + 21 * side + k for k in (0, 5, 9, 13, 17)]
+    s = np.maximum(hands["s"][:, p].max(1), np.median(hands["s"][:, palm], 1))
+    return np.clip((s - 1.5) / 1.5, 0, 1)
+
+
+def inside(hands, W=720, H=1280, rim=12):
+    """hands.npz without the points on a picture's rim: what lies outside the picture is put there, and surely so"""
+    x, y = hands["kp"][..., 0], hands["kp"][..., 1]
+    return hands | dict(s=np.where((x > rim) & (x < W - rim) & (y > rim) & (y < H - rim), hands["s"], 0).astype(np.float32))
+
+
+def learned(V, hands, src, ab, head):
+    """How far the learned depth has each elbow, palm and wrist the mirror's pictures show: rows of (row of hands, side, 0 elbow, 1 palm or 2 wrist, metres, how loosely).
+    Beside the face it is right to 3 cm; what is held out toward the glass it puts too near the face, the more the farther out it is."""
+    out = []
+    for k, (q, kp, s) in enumerate(zip(hands["q"], hands["kp"], hands["s"])):
+        q = int(q)
+        if not V["mirror"][q] or q not in ab:
+            continue
+        a = V["name"][q]
+        d = np.load(f"{src}/depth0/{a}.npy").astype(float)
+        person, use = (cv2.imread(f"{src}/{x}/{a}.png", 0) for x in ("person", "use"))
+        face = ((head[int(V["i"][q])] - V["C"][q]) @ V["R"][q].T)[2]
+        for side in (0, 1):
+            for part, pts, under in ((0, [7 + side], 0.045), (1, [91 + 21 * side + j for j in (0, 5, 9, 13, 17)], 0.035), (2, [9 + side], 0.03)):
+                ok = s[pts] > 2.2
+                if ok.mean() < 0.6:
+                    continue
+                u, v = kp[pts][ok].mean(0).astype(int)
+                if not (10 < u < 710 and 10 < v < 1270) or person[v, u] < 128 or use[v, u] < 128:
+                    continue
+                w = d[v // 2 - 4 : v // 2 + 5, u // 2 - 4 : u // 2 + 5]
+                if (w > 0.05).sum() < 20:
+                    continue
+                z = 1 / max(0.1, ab[q][0] / np.median(w[w > 0.05]) + ab[q][1]) + under
+                out.append((k, side, part, z, 0.06 + 0.5 * max(0.0, face - z)))
+    return np.array(out).reshape(-1, 5)
 
 
 def holder(V, hands, phone, hold, h, middle):
@@ -117,9 +159,10 @@ def chain(G, root, rest, parents, scale):
     return torch.stack(at, 1)
 
 
-def fit(B, V, head, phone, hold, eyes=None, steps=700, say=print, hands=None, middle=(0.0, 0.0), note=None):
+def fit(B, V, head, phone, hold, eyes=None, steps=700, say=print, hands=None, middle=(0.0, 0.0), note=None, deep=None):
     """B: bodies.npz; V: the views; head (R, C) tracked per instant; phone (R, C, known) per instant; hold: which way the phone is held;
     eyes: the left and right eyeball in the tracked head's own frame; hands: hands.npz; middle: of the phone, beside the first lens.
+    deep: what learned() says of the arm that does not hold the phone.
     note: a dict that is told which points of the hand lie on which side of the phone.
     Returns the bones' turns (n, b, 3, 3), where they begin (n, b, 3), and the scale."""
     names, parents = [str(b) for b in B["names"]], B["parents"].astype(int)
@@ -131,6 +174,13 @@ def fit(B, V, head, phone, hold, eyes=None, steps=700, say=print, hands=None, mi
     wt = np.where(mir, 1.0, 0.4)[:, None].repeat(nb, 1) * B["conf"][:, None]
     far = np.array([b in ARM or b in LOW or b.startswith(("finger", "metacarpal", "upperleg", "lowerleg", "pelvis", "foot", "toe")) for b in names])
     wt[~mir] = np.where(far, 0.02, wt[~mir])  # filmed from close by, only head and shoulders are in the picture
+    if hands is not None:  # of an arm it cannot see the model makes one up
+        row = {int(a): k for k, a in enumerate(hands["q"])}
+        for j, s in enumerate("LR"):
+            see, its = visible(hands, j), [ix[b] for b in names if b.endswith("." + s) and b.startswith(("upperarm", "lowerarm", "wrist", "finger", "metacarpal"))]
+            for k in np.flatnonzero(mir):
+                if int(q[k]) in row:
+                    wt[k, its] *= max(0.02, see[row[int(q[k])]])
     # to begin with: each instant the middle of the pictures close in time, wider where there are few
     G0 = np.zeros((n, nb, 3, 3))
     told = np.zeros((n, nb))
@@ -214,9 +264,9 @@ def fit(B, V, head, phone, hold, eyes=None, steps=700, say=print, hands=None, mi
     shown = torch.tensor([float(int(h) in there) for h in hold])
     filmed = torch.zeros(n)  # instants with a clear picture of the holding hand within two of them
     if hands is not None:
-        for a, s in zip(V["i"][hands["q"]], hands["s"]):
+        for a_, a, s in zip(hands["q"], V["i"][hands["q"]], hands["s"]):
             j = 0 if sides.get(int(hold[a])) == "L" else 1
-            if (s[91 + 21 * j : 112 + 21 * j] > 2.5).sum() >= 15:
+            if V["mirror"][a_] and (s[91 + 21 * j : 112 + 21 * j] > 2.5).sum() >= 15:
                 filmed[max(0, a - 2) : a + 3] = 1
     # where only the motion sensor carries the phone it is less surely there, and in a hand all the same
     use_grip = (0.3 + 0.7 * known) * torch.tensor([float(int(h) in sides) for h in hold])
@@ -231,12 +281,24 @@ def fit(B, V, head, phone, hold, eyes=None, steps=700, say=print, hands=None, mi
         hb_, hp_ = torch.tensor([a for a, _ in joint]), [p for _, p in joint]
         h2, hs = f32(hands["kp"][:, hp_]), f32(np.clip((hands["s"][:, hp_] - 1.5) / 2, 0, 1))
         hR, hC, hK, hi = f32(V["R"][hq]), f32(V["C"][hq]), f32(V["K"][hq]), torch.tensor(V["i"][hq])
-        row = {int(a): k for k, a in enumerate(hq)}
+        many = max(1, int(V["mirror"][hq].sum()))
+        see = [visible(hands, j) for j in (0, 1)]
         for k, a in enumerate(q):
             if int(a) in row:
                 for m_, b in enumerate(MAIN + finger):
+                    if mir[k] and (b in ARM or b in finger):
+                        sure[k, m_] *= max(0.02, see["LR".index(b[-1])][row[int(a)]])
+                for m_, b in enumerate(MAIN + finger):
                     if b in POINTS:
                         sure[k, m_] *= 1 - 0.9 * float(np.clip((hands["s"][row[int(a)], POINTS[b]].max() - 1.5) / 2, 0, 1))
+    if deep is not None and len(deep):
+        deep = deep[[sides.get(int(hold[V["i"][hands["q"][int(k)]]]), "") != "LR"[int(j)] for k, j in deep[:, :2]]]
+    if deep is not None and len(deep):
+        dq_ = hands["q"][deep[:, 0].astype(int)]
+        di, dR, dC, dz, ds = torch.tensor(V["i"][dq_]), f32(V["R"][dq_][:, 2]), f32(V["C"][dq_]), f32(deep[:, 3]), f32(deep[:, 4])
+        palm = [[("lowerarm01",) * 5, ("wrist", *(f"finger{f}-1" for f in (2, 3, 4, 5))), ("wrist",) * 5][int(p)] for p in deep[:, 2]]
+        dj, dw = torch.tensor([[ix.get(f"{b}.{'LR'[int(j)]}", ix[f"wrist.{'LR'[int(j)]}"]) for b in bs] for bs, j in zip(palm, deep[:, 1])]), 0.2
+        say(f"learned depth of the free arm: {int((deep[:, 2] == 0).sum())} elbows, {int((deep[:, 2] == 1).sum())} palms, {int((deep[:, 2] == 2).sum())} wrists")
     opt = torch.optim.Adam([dict(params=[d], lr=0.01), dict(params=[root], lr=0.004), dict(params=[turnA, size], lr=0.005), dict(params=[atA, grip], lr=0.004)])
 
     def rotv(v):
@@ -250,6 +312,16 @@ def fit(B, V, head, phone, hold, eyes=None, steps=700, say=print, hands=None, mi
         G = M[:, slot] @ rel
         return G, chain(G, root, rest, parents, torch.exp(size))
 
+    # the arm that does not hold the phone, where no picture within a sixth of a second shows it: it is not to be held out for nothing
+    lost = torch.zeros(n, 2)
+    if hands is not None:
+        for j, s in enumerate("LR"):
+            at_ = V["i"][hands["q"]][visible(hands, j) > 0.5]
+            for a in range(n):
+                if sides.get(int(hold[a]), "") != s and (not len(at_) or np.abs(V["t"][at_] - V["t"][a]).min() > 0.17):
+                    lost[a, j] = 1
+        say("instants without a sight of the free arm", lost.sum(0).int().tolist())
+    wrists, chest = [ix["wrist.L"], ix["wrist.R"]], [ix[b] for b in ("upperarm01.L", "upperarm01.R", "root", "neck01")]
     gm = lambda r2: r2 / (1 + r2)
     if eyes is not None:
         ball, look = [ix["eye.L"], ix["eye.R"]], th[:, None] + torch.einsum("nij,ej->nei", Rh, f32(eyes))
@@ -268,7 +340,10 @@ def fit(B, V, head, phone, hold, eyes=None, steps=700, say=print, hands=None, mi
             z = y[..., 2].clamp_min(0.05)
             uv = torch.stack([hK[:, 0, 0, None] * y[..., 0] / z + hK[:, 0, 2, None], hK[:, 1, 1, None] * y[..., 1] / z + hK[:, 1, 2, None]], -1)
             wide = max(0.02, 0.10 * (1 - it / (0.6 * steps)))  # far off at first, then only what agrees
-            two = two + 1.5 * (gm((((uv - h2) * z[..., None] / hK[:, 0, 0, None, None]) / wide).pow(2).sum(-1)) * 4 * hs).sum() / len(hq)
+            two = two + 1.5 * (gm((((uv - h2) * z[..., None] / hK[:, 0, 0, None, None]) / wide).pow(2).sum(-1)) * 4 * hs).sum() / many
+        if deep is not None and len(deep):
+            z = (torch.einsum("kj,kpj->kp", dR, at[di][torch.arange(len(di))[:, None], dj] - dC[:, None]) * dw).sum(1)
+            two = two + 25 * gm(((z - dz) / (ds * max(1, 4 * (1 - it / (0.6 * steps))))) ** 2).sum() / many
         want = Rh @ (rotv(turnA) @ A0t)
         hd = ((G[:, hb] - want) / 0.03).pow(2).sum((1, 2)).mean() + ((at[:, hb] - th - torch.einsum("nij,j->ni", Rh, atA)) / 0.006).pow(2).sum(1).mean()
         if eyes is not None:
@@ -282,6 +357,11 @@ def fit(B, V, head, phone, hold, eyes=None, steps=700, say=print, hands=None, mi
         th_ = torch.tensor(hold)
         v = (torch.relu(low[th_] - up) + torch.relu(up - high[th_])) / 0.004
         gp = gp + 0.5 * (torch.where(v < 5, v**2, 10 * v - 25).mean(1) * use_grip * filmed).mean()
+        L_, R_, low_, top_ = (at[:, b] for b in chest)
+        front = torch.nn.functional.normalize(torch.linalg.cross(L_ - R_, top_ - low_), dim=1)
+        front = front * torch.sign((front * (look.mean(1) - at[:, hb])).sum(1, keepdim=True)).detach() if eyes is not None else front
+        out_ = torch.relu(((at[:, wrists] - (L_ + R_)[:, None] / 2) * front[:, None]).sum(2) - 0.15) / 0.05
+        gp = gp + 4 * (out_.pow(2) * lost).sum(1).mean()
         keep = (d / 0.25).pow(2).sum(-1).mean()
         sm = ((d[2:] - 2 * d[1:-1] + d[:-2]) / 0.03).pow(2).sum(-1).mean(1).mul(same).mean() + ((at[2:, main] - 2 * at[1:-1, main] + at[:-2, main]) / 0.006).pow(2).sum(-1).mean(1).mul(same).mean()
         loss = two + 0.5 * hd + gp + keep + 0.5 * sm + (size / 0.15).pow(2).sum()
@@ -367,7 +447,7 @@ if __name__ == "__main__":
     hands = dict(np.load(src + "/hands.npz")) if os.path.exists(src + "/hands.npz") else None
     if hands is not None:
         ok = ~kept_out(V["i"][hands["q"]])
-        hands = {k: v[ok] for k, v in hands.items()}
+        hands = inside({k: v[ok] for k, v in hands.items()})
         shows = []  # whether the person is seen at each point: over the phone, only what lies on it is
         for q, kp in zip(hands["q"], hands["kp"]):
             u, v = np.round(kp).astype(int).clip(0, [719, 1279]).T
@@ -389,7 +469,11 @@ if __name__ == "__main__":
         way = changed_hands(way, V, hands, phone, middle)
     np.save(src + "/ways.npy", way)
     print("ways of holding the phone from s", np.round(V["t"][np.flatnonzero(np.diff(way, prepend=-1))], 1).tolist())
-    G, at, size, sides = fit(B, V, head_path(hp, n), phone, way, eyes, hands=hands, middle=middle, note=note)
+    path, deep = head_path(hp, n), None
+    if hands is not None and os.path.exists(src + "/stand.npz"):
+        S = np.load(src + "/stand.npz")
+        deep = learned(V, hands, src, dict(zip(S["q"].tolist(), S["ab"])), path[1])
+    G, at, size, sides = fit(B, V, path, phone, way, eyes, hands=hands, middle=middle, note=note, deep=deep)
     # a place at rest, times size, is taken to turn @ place + move by each bone
     rest, skin = B["rest"], B["skin"] * size
     turn = G @ rest[None, :, :3, :3].transpose(0, 1, 3, 2)

@@ -1,0 +1,79 @@
+"""Whether hands cut by the picture's edge are left out, and skin no picture showed is filled from its own limb.   PYTHONPATH=.:scene .venv-scene/bin/python tests/test_healed.py"""
+import os
+import tempfile
+
+import numpy as np
+
+from scene.bodyfit import inside, visible
+from scene.hands import clear
+from scene.join import healed, places
+from scene.skin import Body
+
+rng = np.random.default_rng(0)
+bad = 0
+
+
+def check(what, ok):
+    global bad
+    bad += not ok
+    print("ok " if ok else "BAD", what)
+
+
+kp, sc = rng.uniform(300, 500, (133, 2)), np.full(133, 4.0)
+kp[112:133, 0] = 719.0  # one hand put on the picture's rim
+got = clear(kp, sc)
+check("of a picture filmed directly only the whole hand stays", (got[91:112] > 0).all() and not got[112:].any() and not got[:91].any())
+h = inside(dict(q=np.arange(1), kp=np.where(np.arange(133)[None, :, None] == 7, 0.0, kp[None]), s=sc[None]))
+check("points on the rim say nothing", h["s"][0, 7] == 0 and not h["s"][0, 112:].any() and h["s"][0, 9] == 4)
+check("an arm is seen where its points are", visible(h, 0)[0] == 1 and visible(dict(h, s=h["s"] * 0.2), 0)[0] == 0)
+
+
+def tube(a, b, r, bone, m=60, k=40):
+    """Skin of a limb from a to b: corners, faces with their outsides out, and the bone each corner is on"""
+    a, b = np.array(a, float), np.array(b, float)
+    z = (b - a) / np.linalg.norm(b - a)
+    x = np.cross(z, [0, 1.0, 0] if abs(z[1]) < 0.9 else [1.0, 0, 0])
+    x /= np.linalg.norm(x)
+    t, u = np.meshgrid(np.linspace(0, 1, m), np.arange(k) * 2 * np.pi / k, indexing="ij")
+    v = a + t[..., None] * (b - a) + r * (np.cos(u)[..., None] * x + np.sin(u)[..., None] * np.cross(z, x))
+    n = np.arange(m * k).reshape(m, k)
+    c = np.roll(n, -1, 1)
+    f = np.concatenate([np.stack([n[:-1], c[:-1], c[1:]], -1).reshape(-1, 3), np.stack([n[:-1], c[1:], n[1:]], -1).reshape(-1, 3)])
+    return v.reshape(-1, 3), f, np.full(m * k, bone)
+
+
+names = ["spine03", "lowerarm01.L", "head"]
+parts = [tube((0, -0.3, 0), (0, 0.2, 0), 0.13, 0), tube((0.17, 0, 0), (0.45, 0, 0), 0.04, 1), tube((0, 0.3, 0), (0, 0.5, 0), 0.08, 2)]
+v, own = np.concatenate([p[0] for p in parts]), np.concatenate([p[2] for p in parts])
+f = np.concatenate([p[1] + sum(len(q[0]) for q in parts[:k]) for k, p in enumerate(parts)])
+with tempfile.TemporaryDirectory() as d:
+    at = os.path.join(d, "body.npz")
+    np.savez(at, turn=np.tile(np.eye(3), (2, 3, 1, 1)), move=np.zeros((2, 3, 3)), rest=v, weights=np.ones((len(v), 1)), bones=own[:, None], faces=f, names=np.array(names))
+    B = Body(at)
+seen = (v[:, 2] > 0.005) | (own == 0) & (v[:, 0] < 0)  # the arm from the front alone; the trunk but for its back on the arm's side
+p = dict(low=[-1.0, -1, -1], high=[1.0, 1, 1])
+rows = np.zeros((seen.sum(), 20), np.uint8)
+rows[:, :6] = ((v[seen] + 1) / 2 * 65535).round().astype("<u2").view(np.uint8).reshape(-1, 6)
+rows[:, 9], rows[:, 17] = 255, 3
+rows[:, 14:17] = np.array([[200, 100, 40], [180, 140, 130], [90, 90, 90]])[own[seen]]
+rim = (own[seen] == 1) & (v[seen][:, 2] < 0.012) & (rng.random(seen.sum()) < 0.5)
+rows[rim, 14:17] = 230  # its outermost pieces have the wall's colour
+new = healed(B, rows, p, 1.0)
+x = places(new, p)
+arm = x[:, 0] > 0.15
+near = np.linalg.norm(v[(own == 1) & ~seen][:, None] - x[arm][None], axis=2).min(1)
+check("the arm's far side is closed", (near < 0.012).mean() > 0.97)
+check("it lies on the skin", np.abs(np.linalg.norm(x[arm][:, 1:], axis=1) - 0.04).max() < 0.006)
+check("nothing is put on what was filmed", (x[arm][:, 2] < 0.012).all())
+check("the arm has the arm's colour, not the wall's or the shirt's", np.abs(new[arm, 14:17].astype(int) - [180, 140, 130]).max() < 12)
+check("the trunk has the shirt's", np.abs(new[~arm & (x[:, 1] < 0.2), 14:17].astype(int) - [200, 100, 40]).max() < 12)
+check("the head is let be", not (x[:, 1] > 0.28).any())
+sleeve = (own[seen] == 1) & (v[seen][:, 0] < 0.28)  # and of the bare part next to it far more was filmed
+rows[sleeve, 14:17], rows[sleeve & (rng.random(len(rows)) < 0.8), 9] = [200, 100, 40], 0
+worn = healed(B, rows, p, 1.0)
+x = places(worn, p)
+check("a sleeve goes round the arm", np.abs(worn[(x[:, 0] > 0.18) & (x[:, 0] < 0.26), 14:17].astype(int) - [200, 100, 40]).max() < 12 and np.abs(worn[x[:, 0] > 0.31, 14:17].astype(int) - [180, 140, 130]).max() < 12)
+rows[own[seen] == 1, 9] = 255
+rows[own[seen] == 1, 17] = 1
+check("it is there whenever its limb is", (healed(B, rows, p, 1.0)[arm, 17] == 1).all())
+assert not bad
