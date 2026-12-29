@@ -10,7 +10,7 @@ import numpy as np
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 w = os.path.join(HERE, "work", "test_tiewall")
 shutil.rmtree(w, ignore_errors=True)
-for f in ("images", "person"):
+for f in ("images", "person", "parts"):
     os.makedirs(f"{w}/{f}")
 sys.argv = ["tiewall.py", w]
 sys.path.insert(0, os.path.join(HERE, "scene"))
@@ -39,6 +39,8 @@ for c in "fb":
         cv2.imwrite(f"{w}/images/{c}{i:04d}.jpg", im, [cv2.IMWRITE_JPEG_QUALITY, 97])
         cv2.imwrite(f"{w}/person/{c}{i:04d}.png", im[..., 0])
         cv2.imwrite(f"{w}/person/rough_{c}{i:04d}.png", im[..., 0])
+        if not direct[c][i]:  # only the mirror's pictures have parts: 15 where the marks are
+            cv2.imwrite(f"{w}/parts/{c}{i:04d}.png", np.where(im[..., 0] > 127, 15, 0).astype(np.uint8))
 rows = lambda half: np.array([(j, i, k, *(seen[c][i][k] + half)) for j, c in enumerate("fb") for i in range(n) for k in range(5)])
 np.savez(w + "/side.npz", f_direct=direct["f"], b_direct=direct["b"])
 np.savez(w + "/marks.npz", f_k=K, b_k=K, f_size=[720, 1280], b_size=[720, 1280], f_marks=seen["f"], b_marks=seen["b"])
@@ -70,6 +72,9 @@ check(b < 1e-6, "and so does all that was marked in them")
 check((z == 1).all(), "the solve says so")
 same = [np.abs(cv2.imread(f"{w}/person/rough_{c}{i:04d}.png", 0).astype(int) - cv2.imread(f"{w}/person/{c}{i:04d}.png", 0)).max() for c in "fb" for i in range(n)]
 check(max(same) == 0, "both outlines of the person go along")
+for f in sorted(os.listdir(w + "/parts")):
+    k, pic = cv2.imread(f"{w}/parts/{f}", 0), cv2.imread(f"{w}/images/{f[:-4]}.jpg", 0)
+    check(set(np.unique(k)) == {0, 15} and ((k == 15) != (pic > 127)).sum() < 0.25 * (k == 15).sum(), f"so do the parts, whole numbers still: {f}")
 tiewall.even()
 check(look()[0] == a, "a second time changes nothing")
 # stopped while putting them in place

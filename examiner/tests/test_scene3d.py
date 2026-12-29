@@ -135,7 +135,7 @@ def in_turn(ran):
     turn = {p: k for k, p in enumerate(names)}
     after = lambda a, b: a not in turn or b not in turn or turn[a] < turn[b]
     rig = [p for p in RIG if p != "scene/hands.py"]
-    pairs = [(a, b) for q in (row, row[:split] + rig) for a, b in zip(q, q[1:])] + [("scene/film.py", a) for a in S.BESIDE] + list(S.BESIDE.items()) + [("scene/hands.py", "scene/bodyfit.py")]
+    pairs = [(a, b) for q in (row, row[:split] + rig) for a, b in zip(q, q[1:])] + [(a, q) for q, (a, _) in S.BESIDE.items()] + [(q, b) for q, (_, b) in S.BESIDE.items()] + [("scene/hands.py", "scene/bodyfit.py")]
     return len(turn) == len(names) and all(after(a, b) for a, b in pairs)
 
 
@@ -202,6 +202,7 @@ with tempfile.TemporaryDirectory() as d:
 with tempfile.TemporaryDirectory() as d:
     ran, got = job(d, rig=True, breaks=("scene/hands.py", "scene/parts.py"))
     expect("without the hands or the parts the skeleton is still made", "scene/lay.py" in [r[0] for r in ran] and got.get("by") == "both")
+    expect("and the parts are not tried twice", [r[0] for r in ran].count("scene/parts.py") == 1)
 with tempfile.TemporaryDirectory() as d:
     ran, got = job(d, rig=True, breaks=("scene/depth.py",))
     expect("what runs beside and is needed ends it when it fails", got.get("old") and "scene/scale.py" not in [r[0] for r in ran])
