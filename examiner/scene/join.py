@@ -286,8 +286,25 @@ def usual(x, c, part, at, of, cell=0.01, k=40):
     return out
 
 
+def between(x, part, at, of, step=0.02, least=5):
+    """Which places on the arms, straight at rest, lie between skin filmed further up and further down"""
+    out = np.zeros(len(at), bool)
+    for a in (1, 2):
+        i, j = part == a, np.flatnonzero(of == a)
+        if i.sum() < least or len(j) < 3:
+            continue
+        mid = at[j].mean(0)
+        axis = np.linalg.svd(at[j] - mid, full_matrices=False)[2][0]
+        cell, many = np.unique(np.floor((x[i] - mid) @ axis / step), return_counts=True)
+        cell = cell[many >= least]
+        if len(cell):
+            h = (at[j] - mid) @ axis / step
+            out[j] = (h > cell[0]) & (h < cell[-1] + 1)
+    return out
+
+
 def healed(B, rows, p, unit, w=None, reach=0.07, step=0.004, bare=0.006):
-    """Rows for the skin no picture showed, where filmed skin is not far: an arm filmed from one side alone is a row of flakes from the other.
+    """Rows for the skin no picture showed, where filmed skin is not far, or an arm was filmed on both sides of the gap: one filmed from one side alone is a row of flakes from the other.
     Each lies on the skeleton's skin, as far off it as the clothes beside it do, in the colours beside it, and is there whenever its neighbours are"""
     from lay import sample
     from scipy.spatial import cKDTree
@@ -315,7 +332,7 @@ def healed(B, rows, p, unit, w=None, reach=0.07, step=0.004, bare=0.006):
     same = own_part[k] == part[:, None]
     along = np.where(same & (up > -0.015) & (up < 0.045), along, 9.0)
     near = np.where(same, np.linalg.norm(d, axis=2), 9.0).min(1)
-    ok = (along.min(1) > bare) & (near < reach)
+    ok = (along.min(1) > bare) & ((near < reach) | between(x[J], own_part, at, part))
     if not ok.any():
         return rows[:0]
     at, n, k, up, along, near, part = at[ok], n[ok], k[ok], up[ok], along[ok], near[ok], part[ok]
@@ -336,8 +353,14 @@ def healed(B, rows, p, unit, w=None, reach=0.07, step=0.004, bare=0.006):
     turn = Ro.from_matrix(np.stack([a, np.cross(z, a), z], 2)).as_quat()[:, [3, 0, 1, 2]]
     out[:, 10:14] = (turn * 127).round().astype(np.int8).view(np.uint8)
     out[:, 14:17] = usual(x[J], rows[J, 14:17].astype(float), own_part, at[ok], part[ok]).round()
-    first = k[ok][np.arange(len(out)), np.where(own_part[k[ok]] == part[ok, None], 0, 1).argmin(1)]  # the nearest of its own limb
+    first = np.zeros(len(out), int)  # the nearest of its own limb
+    for a in np.unique(part[ok]):
+        i, j = np.flatnonzero(own_part == a), part[ok] == a
+        first[j] = i[cKDTree(x[J][i]).query(at[ok][j], workers=-1)[1]]
     out[:, 17:20] = rows[J][first, 17:20]
+    for hold in range(4):  # held another way, other skin was filmed: a gap is closed whenever both its ends are there
+        there = (rows[J, 17] >> 2 * hold & 3) > 1
+        out[between(x[J][there], own_part[there], at[ok], part[ok]), 17] |= 3 << 2 * hold
     return out
 
 

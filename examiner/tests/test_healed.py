@@ -73,6 +73,21 @@ rows[sleeve, 14:17], rows[sleeve & (rng.random(len(rows)) < 0.8), 9] = [200, 100
 worn = healed(B, rows, p, 1.0)
 x = places(worn, p)
 check("a sleeve goes round the arm", np.abs(worn[(x[:, 0] > 0.18) & (x[:, 0] < 0.26), 14:17].astype(int) - [200, 100, 40]).max() < 12 and np.abs(worn[x[:, 0] > 0.31, 14:17].astype(int) - [180, 140, 130]).max() < 12)
+ends = (v[seen][:, 0] < 0.2) | (v[seen][:, 0] > 0.42)
+hidden = rows.copy()
+hidden[(own[seen] == 1) & ~ends, 9] = 0
+x = places(healed(B, hidden, p, 1.0, reach=0.03), p)
+check("an arm filmed at both ends is whole", np.histogram(x[:, 0], np.arange(0.2, 0.42, 0.02))[0].min() > 20)
+hidden[(own[seen] == 1) & (v[seen][:, 0] > 0.2), 9] = 0
+x = places(healed(B, hidden, p, 1.0, reach=0.03), p)
+check("one filmed at the shoulder alone gets no more than its neighbourhood", (x[:, 0] > 0.17).any() and x[:, 0].max() < 0.24)
+other = rows.copy()
+other[own[seen] == 1, 9] = 255
+other[:, 17] = np.where((own[seen] == 1) & ~ends, 3, 3 + 12)  # held the second way, the middle of the arm was not filmed
+worn = healed(B, other, p, 1.0)
+x = places(worn, p)
+mid = (x[:, 0] > 0.22) & (x[:, 0] < 0.4)
+check("and so for each way the phone is held", (worn[mid, 17] == 15).all() and not (worn[:, 17] >> 4).any())
 rows[own[seen] == 1, 9] = 255
 rows[own[seen] == 1, 17] = 1
 check("it is there whenever its limb is", (healed(B, rows, p, 1.0)[arm, 17] == 1).all())

@@ -763,7 +763,9 @@ forearm was ever filmed; the other is filled in now.
 
 Tried and left: placing the hand by two fixed points (19 cm off); holding the arm more tightly to the measured depth (no gain); a weak pull (no visible effect); averaging the
 colours beside a gap (beige and pink patches, from the wall behind the outermost pieces); the nearest filmed colour (bare skin where the sleeve is).
-Still wrong: an arm that no camera sees for a while is a guess.
+Where a tenth of each arm was filmed (the other clips have a quarter to a half), 7 cm left a stump at the shoulder and a hand in the air; now a gap between two filmed places is closed.
+Shading the filled skin by the way it faces was no better: filmed patches of 5 cm, hidden and told from the rest, came out 8.7, 10.8, 17.3 and 15.1 of 255 off without it and 9.4, 11.0, 17.2 and 14.8 with it.
+Still wrong: an arm that no camera sees for a while is a guess, and large filled places have one flat tone.
 
 ## A reflection half as bright as filmed
 
