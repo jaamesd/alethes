@@ -120,7 +120,7 @@ other half by under 2.5 px. Before, only what was followed on the wall beside it
    the camera's exposure, which is taken off the person too, so what stays is the light that fell on them. Every eighth frame is kept out of the fit for the score, so its movement and
    light come from the frames around it. Seen through one of the phone's own cameras the glass is as bright as it was filmed: the room by a factor and a shift from its points filmed both ways (one factor alone is 25 to 60 % further off), the person by the light found in the fit, each with its tint. This holds for every mirror, with a wall found round it or not. Loose pieces near the phone's path and apart from the body go, and odd colours
    in the hair take the tone around them.
-9. **Joining** (`join`). Two things are made last, from the finished scene. Skin that no picture showed is filled in (`healed`) within 7 cm of skin that was filmed, and along an arm between any two places that were, for each way the phone is held: it lies on the
+9. **Joining** (`join`). Two things are made last, from the finished scene. Skin and hair that no picture showed are filled in (`healed`) within 7 cm of skin that was filmed, and along an arm between any two places that were, for each way the phone is held, but never on the face: it lies on the
    skeleton's skin, takes the middle colour of the same limb at the same height, and is drawn only when one looks from beside, never through the phone's cameras. And
    the light in the glass of the room, and of the body, is told by drawing each through it and holding that against the film (`inglass.py`), in place of the export's guess from its points.
 

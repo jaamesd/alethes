@@ -737,7 +737,7 @@ def stop_all():
 
 
 def run(venv, *command):
-    env = dict(os.environ, HF_HUB_OFFLINE="1", PYTORCH_ENABLE_MPS_FALLBACK="1", OMP_NUM_THREADS=os.environ.get("OMP_NUM_THREADS", "8" if command[0] in WIDE else "4"), VECLIB_MAXIMUM_THREADS=os.environ.get("VECLIB_MAXIMUM_THREADS", "4"))
+    env = dict(os.environ, HF_HUB_OFFLINE="1", PYTORCH_ENABLE_MPS_FALLBACK="1", OMP_NUM_THREADS=os.environ.get("OMP_NUM_THREADS", "12" if command[0] in WIDE else "4"), VECLIB_MAXIMUM_THREADS=os.environ.get("VECLIB_MAXIMUM_THREADS", "4"))
     p = subprocess.Popen([os.path.join(HERE, venv, "bin", "python"), os.path.join(HERE, command[0]), *command[1:]], stdout=sys.stderr, stderr=subprocess.PIPE, text=True, env=env)
     RUNNING.add(p)
     ran = 0.0

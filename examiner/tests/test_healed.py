@@ -6,7 +6,7 @@ import numpy as np
 
 from scene.bodyfit import inside, visible
 from scene.hands import clear
-from scene.join import healed, places
+from scene.join import healed, of_face, places
 from scene.skin import Body
 
 rng = np.random.default_rng(0)
@@ -91,4 +91,24 @@ check("and so for each way the phone is held", (worn[mid, 17] == 15).all() and n
 rows[own[seen] == 1, 9] = 255
 rows[own[seen] == 1, 17] = 1
 check("it is there whenever its limb is", (healed(B, rows, p, 1.0)[arm, 17] == 1).all())
+names = ["spine03", "neck01", "head", "eye.L"]
+parts = [tube((0, -0.3, 0), (0, 0.2, 0), 0.13, 0), tube((0, 0.2, 0), (0, 0.3, 0), 0.05, 1), tube((0, 0.3, 0), (0, 0.5, 0), 0.09, 2), tube((-0.03, 0.42, 0.085), (0.03, 0.42, 0.085), 0.005, 3)]
+v, own = np.concatenate([p[0] for p in parts]), np.concatenate([p[2] for p in parts])
+f = np.concatenate([p[1] + sum(len(q[0]) for q in parts[:k]) for k, p in enumerate(parts)])
+with tempfile.TemporaryDirectory() as d:
+    at = os.path.join(d, "body.npz")
+    np.savez(at, turn=np.tile(np.eye(3), (2, 4, 1, 1)), move=np.zeros((2, 4, 3)), rest=v, weights=np.ones((len(v), 1)), bones=own[:, None], faces=f, names=np.array(names))
+    B = Body(at)
+shirt = own == 0
+rows = np.zeros((shirt.sum(), 20), np.uint8)
+rows[:, :6] = ((v[shirt] + 1) / 2 * 65535).round().astype("<u2").view(np.uint8).reshape(-1, 6)
+rows[:, 9], rows[:, 17], rows[:, 14:17] = 255, 3, [200, 100, 40]
+filmed = ((own == 1) | (own == 2)) & (v[:, 2] > 0.03)  # from the front; the face itself 3 cm further back than the skeleton's
+head = v[filmed] - [0, 0, 0.03] * (own[filmed] == 2)[:, None], np.where((own[filmed] == 1)[:, None], [180, 140, 130], [20, 20, 20]).astype(float)
+got = healed(B, rows, p, 1.0, head=head)
+x = places(got, p)
+check("nothing is put on the face", not ((x[:, 1] > 0.31) & (x[:, 1] < 0.46) & (x[:, 2] > 0.05)).any() and of_face(B, np.array([[0, 0.4, 0.09]])).all())
+hair, neck = (x[:, 1] > 0.33) & (x[:, 2] < 0), (x[:, 1] > 0.24) & (x[:, 1] < 0.27)
+check("the hair goes on behind, in its colour", hair.sum() > 300 and np.abs(got[hair, 14:17].astype(int) - 20).max() < 12)
+check("the neck has the neck's colour, not the shirt's", neck.sum() > 50 and np.abs(got[neck, 14:17].astype(int) - [180, 140, 130]).max() < 12)
 assert not bad

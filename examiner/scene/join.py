@@ -303,23 +303,54 @@ def between(x, part, at, of, step=0.02, least=5):
     return out
 
 
-def healed(B, rows, p, unit, w=None, reach=0.07, step=0.004, bare=0.006):
+def of_face(B, x):
+    """Which places at rest belong to the face: from the brows down, and no further back than the cheeks"""
+    of = lambda *n: B.rest[np.isin(B.b[np.arange(len(B.b)), B.w.argmax(1)], [k for k, c in enumerate(B.names) if c.startswith(n)])]
+    if not len(of("eye")) or not len(of("neck")):
+        return np.ones(len(x), bool)
+    up = of("head").mean(0) - of("neck").mean(0)
+    up /= np.linalg.norm(up)
+    way = of("eye").mean(0) - of("head").mean(0)
+    way -= way @ up * up
+    way /= np.linalg.norm(way)
+    d = x - of("eye").mean(0)
+    return (d @ way > -0.04) & (d @ up < 0.05) | (B.share(B.tree, x)[0][:, [q.startswith(FACE) for q in B.names]].sum(1) > 0.25)
+
+
+def at_rest(B, old, new, head):
+    """The pieces of the old head where the new skeleton has them at rest, in the middle of five moments, and their colours"""
+    (a, _), (b, _) = old, new
+    pa, T, t = split(*old)[1][head], np.array(b["nodes"]["times"]), np.array(a["t"])
+    pa, seen, f0 = pa[pa[:, 9] > 90], np.flatnonzero(np.array(b["person_seen"]) > 0.5), b["unit_m"]
+    if len(pa) < 100 or not len(seen):
+        return np.zeros((0, 3)), np.zeros((0, 3))
+    y = []
+    for j in seen[np.linspace(0, len(seen) - 1, 5).astype(int)]:
+        i = int(np.abs(T - t[j]).argmin())
+        y.append(B.back(posed(pa, a, int(np.abs(t - T[i]).argmin())) * f0, i)[0])
+    return np.median(y, 0), pa[:, 14:17].astype(float)
+
+
+def healed(B, rows, p, unit, w=None, head=None, reach=0.07, step=0.004, bare=0.006):
     """Rows for the skin no picture showed, where filmed skin is not far, or an arm was filmed on both sides of the gap: one filmed from one side alone is a row of flakes from the other.
     Each lies on the skeleton's skin, as far off it as the clothes beside it do, in the colours beside it, and is there whenever its neighbours are"""
     from lay import sample
     from scipy.spatial import cKDTree
     from scipy.spatial.transform import Rotation as Ro
 
-    x = places(rows, p) * unit
-    J = np.flatnonzero((rows[:, 9] > 90) & (rows[:, 17] > 0))
+    x, tone, bits = places(rows, p) * unit, rows[:, 14:17].astype(float), rows[:, 17]
+    J = np.flatnonzero((rows[:, 9] > 90) & (bits > 0))
     if len(J) < 200:
         return rows[:0]
+    if head is not None and len(head[0]):  # the head fitted by itself, which is there whenever the person is
+        J = np.r_[J, len(x) + np.arange(len(head[0]))]
+        x, tone, bits = np.r_[x, head[0]], np.r_[tone, head[1]], np.r_[bits, np.full(len(head[0]), 255, np.uint8)]
     tri, bary, n = sample(B, step)
     at = np.einsum("mk,mkj->mj", bary, B.rest[tri])
     skin = np.zeros(len(B.rest), bool)
     skin[B.skin] = True
     part = limbs(B, at)
-    ok = skin[tri].all(1) & (part < 3)
+    ok = skin[tri].all(1) & ((part < 3) | (head is not None) & ~of_face(B, at))  # the hair is filled too, but the old face stays the one to look at
     if w is not None:
         ok[ok] = ~in_phone(B, at[ok], w)
     at, n, part = at[ok], n[ok], part[ok]
@@ -352,14 +383,15 @@ def healed(B, rows, p, unit, w=None, reach=0.07, step=0.004, bare=0.006):
     a /= np.linalg.norm(a, axis=1, keepdims=True)
     turn = Ro.from_matrix(np.stack([a, np.cross(z, a), z], 2)).as_quat()[:, [3, 0, 1, 2]]
     out[:, 10:14] = (turn * 127).round().astype(np.int8).view(np.uint8)
-    out[:, 14:17] = usual(x[J], rows[J, 14:17].astype(float), own_part, at[ok], part[ok]).round()
+    out[:, 14:17] = usual(x[J], tone[J], own_part, at[ok], part[ok]).round()
     first = np.zeros(len(out), int)  # the nearest of its own limb
     for a in np.unique(part[ok]):
         i, j = np.flatnonzero(own_part == a), part[ok] == a
         first[j] = i[cKDTree(x[J][i]).query(at[ok][j], workers=-1)[1]]
-    out[:, 17:20] = rows[J][first, 17:20]
+    out[:, 17] = bits[J][first]
+    out[:, 18:20] = np.r_[rows[:, 18:20], np.zeros((len(x) - len(rows), 2), np.uint8)][J][first]
     for hold in range(4):  # held another way, other skin was filmed: a gap is closed whenever both its ends are there
-        there = (rows[J, 17] >> 2 * hold & 3) > 1
+        there = (bits[J] >> 2 * hold & 3) > 1
         out[between(x[J][there], own_part[there], at[ok], part[ok]), 17] |= 3 << 2 * hold
     return out
 
@@ -382,7 +414,7 @@ if __name__ == "__main__":
         neck = B.share(B.tree, places(rows, s["body"]) * s["unit_m"])[0][:, [k for k, q in enumerate(B.names) if q.startswith(("neck", "head"))]].sum(1) > 0.3
         gone = adrift(rows, s, data[b + b % 2 :], neck)  # at the neck they hang on to the old head, which is not among them
         rows[:, 17] &= np.bitwise_and.reduce(np.where(gone, 255 - (3 << 2 * np.arange(4)), 255), 1).astype(np.uint8)
-        more = healed(B, rows, s["body"], s["unit_m"], w)
+        more = healed(B, rows, s["body"], s["unit_m"], w, at_rest(B, *two, head) if head.any() else None)
         paths = data[b + b % 2 :]
         data = data[:a] + rows.tobytes() + data[a + n * 20 : b] + more.tobytes()
         data += b"\0" * (len(data) % 2) + paths

@@ -767,6 +767,10 @@ Where a tenth of each arm was filmed (the other clips have a quarter to a half),
 Shading the filled skin by the way it faces was no better: filmed patches of 5 cm, hidden and told from the rest, came out 8.7, 10.8, 17.3 and 15.1 of 255 off without it and 9.4, 11.0, 17.2 and 14.8 with it.
 Still wrong: an arm that no camera sees for a while is a guess, and large filled places have one flat tone.
 
+**Hair in flecks.** From beside the head was strands with the wall between them. The same filling now closes hair and neck, from the pieces of the head that is fitted by itself, brought to the skeleton's rest. Told from the
+body's pieces alone the neck took the shirt's orange. The face is left out from the brows down: the skeleton's lay 3 cm before the filmed one in one clip, and put a dark band over the eyes. In the clip with
+the least filmed skin a dark patch stays at the jaw, seen from the left.
+
 ## A reflection half as bright as filmed
 
 The page drew the room in the glass dark and hazy in one clip. Neither the light nor the glass was at fault: about 215 pieces beside the camera, far outside its picture, were smeared across all of it, up to
