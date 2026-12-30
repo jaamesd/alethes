@@ -44,6 +44,11 @@ def hands_shown(i, score, hold_of, holds, every=8, held=()):
     return shown
 
 
+def believed(seen):
+    """How far the pictures may be believed about a piece, 0 to 1, from how much of it they saw: half at 3 of its own size"""
+    return 1 - 1 / (1 + (seen / 3) ** 2)
+
+
 def tinted(c, ref, most, dark=0.6):
     """Colours no brighter than ref by more than most, no darker by more than the larger of most and dark, and no further off in hue than a fifth of most (tensors).
     A limb a little off its place would otherwise leave skin on the shirt behind it, and take the shirt's colour; a watch may be black"""

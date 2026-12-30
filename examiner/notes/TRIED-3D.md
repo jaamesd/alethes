@@ -852,5 +852,16 @@ little coarser, the nose a little clearer, shirt and arms the same.
 **A black watch as a brown patch.** What keeps skin from taking the shirt's colour held it also from going dark. Darker keeps the hue, so 0.6 is allowed instead of 0.12: 22.85 to 23.89 dB in the glass, and a watch where the patch was. Dark fingertips
 came with it, like painted nails: what is dark at a finger's edge is the phone or the gap behind it. The hands keep 0.12, the wrist does not: the tips are clean, 23.89 to 23.69 and 24.00 to 24.24 dB, and the watch is still black.
 
+**A frayed face from the side.** Both cameras look at a face from the front. Cheeks, nose and temples are filmed at a slant, and there the fit had every freedom: it smeared, darkened and frayed them, and no kept-out picture told, as those look from the front too.
+How much of a piece was seen counts by how squarely now: from 0 at 60 degrees off to whole at 32. (First 70 to 46: it left dark spots at the temples.) Seen little so, a piece keeps to within 2 mm of the learned form and near its colour, and is taught as if not filmed. The front stays as sharp, the cheeks are clean and
+the shirt loses its dark specks. In kept-out pictures it is from 0.1 dB better to 0.3 worse, over three recordings. A limit on colour alone (0.15 or 0.3) left the spots and the frayed nose. Counting only squareness, without teaching, helped half as much. Colours that stand alone among
+their neighbours, painted over in the learned person, changed nothing to be seen.
+Over a quarter of the body's points belong to no face and had no way out of the body, so a fifth to a third of the pieces counted as never seen squarely. They take the nearest skin's now: right, and hardly to be seen.
+Holding a piece by its best single view as well, against many poor views adding up, changed nothing to be seen, for form alone or for colour too. The learned person wears no glasses and no watch, and both are thin and
+mostly seen at a slant: the lesson painted them over. Round the eyes and on the forearms every view counts in full. Letting the forearm darken freely was not enough.
+
+**Teal on a back never filmed, left as it is.** The unfilmed takes the change of colour of what was filmed nearest to it, and a rim lit by the screen's colours tints a patch of the back. Only pieces filmed squarely as the source: the hair went green.
+Brightness from nearby and hue from the whole garment: teal became pink, and the hair good. Neither was kept.
+
 **A finger on the lens, the check left as it is.** The sharpness of a rim is told less surely the weaker its contrast. A smaller constant made that even, and at once put a soft fingertip (3.13) beside a weak hard edge (3.09). As it is they stand at 2.59 and 2.70.
 A weak edge that keeps its place in every picture of a hand-held film was not met in any recording.

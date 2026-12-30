@@ -4,6 +4,7 @@ import sys
 import tempfile
 
 import numpy as np
+from scipy.spatial import ConvexHull, cKDTree
 from scipy.spatial.transform import Rotation as Ro
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scene"))
@@ -197,6 +198,19 @@ z, _ = b.forth(b.share(b.tree, y)[0], y, 20)
 one = np.array([names[k].startswith(("wrist", "head", "lowerarm02")) for k in own])
 print(f"to rest and back: {1000 * np.median(np.linalg.norm(z - x, axis=1)):.1f} mm; {1000 * np.median(np.linalg.norm(y - skin, axis=1)[one]):.1f} mm from where it was at rest")
 assert np.median(np.linalg.norm(z - x, axis=1)) < 0.004 and np.median(np.linalg.norm(y - skin, axis=1)[one]) < 0.02
+# a body of eight corners, and a point of no face in the middle of its front, nearer to what lies there than any corner
+corner = np.array([[x, y, z] for x in (-1.0, 1) for y in (-1.0, 1) for z in (-1.0, 1)])
+box = cKDTree(corner).query(corner)[1][ConvexHull(corner).simplices]
+box = np.array([f if np.cross(corner[f[1]] - corner[f[0]], corner[f[2]] - corner[f[0]]) @ corner[f].mean(0) > 0 else f[::-1] for f in box])
+with tempfile.TemporaryDirectory() as d:
+    one_, none_ = np.eye(3)[None, None], np.zeros((1, 1, 3))
+    np.savez(d + "/body.npz", turn=one_, move=none_, rest=np.r_[corner, [[0, -1.0, 0]]], weights=np.ones((9, 1)), bones=np.zeros((9, 1), int), faces=box, names=np.array(["spine01"]))
+    n_, off = Body(d + "/body.npz").outward(np.array([[0.1, -1.1, 0.1], [0.9, 0.9, 0.9]]))
+assert np.allclose(np.linalg.norm(n_, axis=1), 1) and n_[0, 1] < -0.3 and (n_[1] > 0.3).all() and off[0] > 1, "every place has a way out"
+with tempfile.TemporaryDirectory() as d:  # an eye, a forearm and a brow, each a few points
+    at_ = np.array([[0.03, -0.1, 0.5], [0.3, 0.0, 0.0], [0.0, -0.1, 0.6]])
+    np.savez(d + "/body.npz", turn=np.tile(np.eye(3), (1, 3, 1, 1)), move=np.zeros((1, 3, 3)), rest=np.repeat(at_, 6, 0), weights=np.ones((18, 1)), bones=np.repeat([0, 1, 2], 6)[:, None], faces=np.zeros((0, 3), int), names=np.array(["eye.L", "lowerarm02.L", "head"]))
+    assert Body(d + "/body.npz").worn(at_ + 0.01).tolist() == [True, True, False], "glasses and a watch are worn at the eyes and on the forearm"
 # the phone goes from the left hand to the right half way, and is held by one hand in the other recording
 rim = {k: v.copy() for k, v in H.items()}
 rim["kp"][:, 112] = [715, 640]  # the wrist lies outside the picture, and is put on its rim

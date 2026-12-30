@@ -12,7 +12,7 @@ sys.path[0] = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(1, os.path.join(sys.path[0], "scene"))
 import os, sys, json, math, time, numpy as np, cv2, torch, torch.nn.functional as F
 from scipy.spatial import cKDTree
-from scene.split import hands_shown, heads, kept_out, tinted
+from scene.split import believed, hands_shown, heads, kept_out, tinted
 from scipy.spatial.transform import Rotation as Ro
 sys.path.insert(1, os.path.join(os.path.dirname(sys.path[0]), "third_party", "metal-gauss"))
 from metal_gauss.metal_backend import render as raster
@@ -68,9 +68,6 @@ if o["body"] and os.path.exists(src + "/body.npz"):
     from skin import Body
 
     BODY = Body(src + "/body.npz")
-    f_ = BODY.faces; e1_ = np.cross(BODY.rest[f_[:, 1]] - BODY.rest[f_[:, 0]], BODY.rest[f_[:, 2]] - BODY.rest[f_[:, 0]]); BODY.out = np.zeros_like(BODY.rest)
-    for k_ in range(3): np.add.at(BODY.out, f_[:, k_], e1_)
-    BODY.out /= np.linalg.norm(BODY.out, axis=1, keepdims=True) + 1e-12
     from lay import HEAD
     ISHEAD = np.array([a.startswith(HEAD) for a in BODY.names])
 def carry(x, i, back=False):  # reference -> instant i, or back; with a skeleton the reference is the body at rest, arms away from the chest
@@ -177,7 +174,7 @@ for i in range(n):
 nq, nx = X(q0, True), X(x0, True); rad = X(np.log(np.clip(reach, .004, .06)), True)
 def bind(x):  # the nodes that carry each piece, by where it is at the reference instant
     global nrm, near_
-    if BODY is not None: d_, j_ = BODY.tree.query(x.detach().cpu().numpy(), workers=-1); nrm = X(BODY.out[BODY.skin[j_]]); near_ = X(d_ < .012)
+    if BODY is not None: n_, d_ = BODY.outward(x.detach().cpu().numpy()); nrm = X(n_); near_ = X(d_ < .012)
     with torch.no_grad(): return torch.cat([torch.cdist(a, node).topk(o["near"], largest=False)[1] for a in x.split(20000)])
 hold = bind(Pe["means"][:nP])
 LARGE = .02 if WHOLE is not None else .014
@@ -188,6 +185,10 @@ class Held:  # a learned person has its form already: the pictures may move its 
     def shade(x):  # how much darker than its form a piece may get: a watch may be black, but what is dark on a finger is the phone or the gap behind it
         if BODY is None: return np.full(len(x), .6)
         return .6 - .5 * BODY.share(BODY.tree, x.cpu().numpy().astype(float))[0][:, [q.startswith(("finger", "metacarpal")) for q in BODY.names]].sum(1)
+
+    def trust(s, squarely):  # what the pictures saw only at a slant they smear: there the form and colour it came with count for more
+        f = believed(squarely)[:, None]; head = X((WHOLE["head"] > .5).astype(np.float32))[:, None] > 0
+        for k, least, most in (("far", .002, s.far), ("dark", torch.where(head, .15, s.tint), torch.where(head, 1., s.dark)), ("tint", torch.where(head, .1, s.tint), s.tint)): setattr(s, k, least + (most - least).clamp_min(0) * f)
 
     @torch.no_grad()
     def __call__(s):
@@ -304,13 +305,16 @@ class Unfilmed:
     """The learned person as it came, moved as the person moves. Seen from where no camera was it says what the pictures do not: the form everywhere, the colour of what they never showed."""
 
     def __init__(s):
-        s.G = {k: v[:nP].detach().clone() for k, v in Pe.items() if k != "seg"}; s.hold = hold.clone(); s.colour, s.learned = s.G["sh"][:, 0] * C0 + .5, False; s.rng = np.random.default_rng(1); s.shown = torch.zeros(nP, device=dev)
+        s.G = {k: v[:nP].detach().clone() for k, v in Pe.items() if k != "seg"}; s.hold = hold.clone(); s.colour, s.learned = s.G["sh"][:, 0] * C0 + .5, False; s.rng = np.random.default_rng(1); s.shown, s.squarely = torch.zeros(nP, device=dev), torch.zeros(nP, device=dev)
+        size = s.G["log_scales"].exp().sort(1).values; area = (size[:, 1] * size[:, 2] / .004 ** 2).clamp_min(.2)  # a large piece fills more pixels, and is no better known for it
         for q in train[::2]:
             if not hasP[q]: continue
-            c = s.colour.clone().requires_grad_(True); y, r, a, b = s.at(int(V["i"][q])); Q = unit(qv[q]); R = mat(Q); rgb = raster((y - Cv[q]) @ R.T, mul(Q.expand(len(y), 4), r), a, b, ((c - .5) / C0)[:, None], X_K(V["K"][q], .5), eye, W // 2, H // 2, sh_degree=0, near=.08, far=100.)[0]
-            _, pm, u = truth(q, .5); (rgb.sum(-1) * u * (pm > .5)).sum().backward(); s.shown += c.grad.abs().sum(1) / 3
-        size = s.G["log_scales"].exp().sort(1).values; s.shown /= (size[:, 1] * size[:, 2] / .004 ** 2).clamp_min(.2)  # a large piece fills more pixels, and is no better known for it
-        s.new = 1 / (1 + (s.shown / 3) ** 2); print("of the learned person never filmed %.2f" % float((s.new > .5).float().mean()), flush=True)
+            c = s.colour.clone().requires_grad_(True); Q = unit(qv[q]); R = mat(Q); a, b = s.G["log_scales"].exp(), torch.sigmoid(s.G["logit_opac"])
+            with torch.no_grad(): y, r, turned = moved(s.G["means"], s.G["quats"], s.hold, int(V["i"][q])); square = ((F.cosine_similarity(rot(turned, nrm[:nP]), Cv[q] - y) - .5) / .35).clamp(0, 1)
+            rgb = raster((y - Cv[q]) @ R.T, mul(Q.expand(len(y), 4), r), a, b, ((c - .5) / C0)[:, None], X_K(V["K"][q], .5), eye, W // 2, H // 2, sh_degree=0, near=.08, far=100.)[0]
+            _, pm, u = truth(q, .5); (rgb.sum(-1) * u * (pm > .5)).sum().backward(); g_ = c.grad.abs().sum(1) / 3; s.shown += g_ / area; s.squarely += g_ / area * square
+        if BODY is not None: s.squarely = torch.where(X(BODY.worn(s.G["means"].cpu().numpy().astype(float)).astype(np.float32)) > 0, s.shown, s.squarely)
+        s.new = 1 - believed(s.squarely); print("of the learned person never filmed %.2f, nor squarely %.2f" % (float((s.shown < 3).float().mean()), float((s.new > .5).float().mean())), flush=True)
 
     @torch.no_grad()
     def at(s, i):
@@ -348,6 +352,7 @@ class Unfilmed:
 X_K = lambda K, sc: torch.tensor(np.diag([sc, sc, 1.]) @ np.array(K, float), dtype=torch.float32)
 hasP = {q: float((PM[q] > 127).float().mean()) > .004 for q in range(N)}
 TEACH = Unfilmed() if WHOLE is not None and o["side"] else None
+if TEACH is not None and BODY is not None: HELD.trust(TEACH.squarely)
 if TEACH is not None:
     f_ = [WHOLE["head"] > .5] + [WHOLE["hand"] & ((WHOLE["x"][:, 0] > 0) == a) for a in (True, False)] + [WHOLE["x"][:, 2] > .15]; TEACH.close = [X(np.random.default_rng(0).choice(np.flatnonzero(a if a.any() else np.ones(len(a), bool)), 400)).long() for a in f_]
 for it in range(1, steps + 1):
