@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs";
 const src = readFileSync(new URL("../viewer/app.js", import.meta.url), "utf8");
 const cut = (from, to) => { const i = src.indexOf(from), j = src.indexOf(to, i); if (i < 0 || j < 0) throw new Error(`not in the page any more: ${from}`); return src.slice(i, j); };
-const page = new Function("data", `let frame = 0, noiseOn = false, editsOn = false, edits2On = false; const video = { paused: false }, end = () => 1e9;
+const page = new Function("data", `let frame = 0, noiseOn = false, editsOn = false, edits2On = false, pairsOn = false; const video = { paused: false }, end = () => 1e9;
 ${src.slice(src.search(/(const|function) before\b/), src.indexOf("function seek(t)"))}
 ${cut("const lag = ", "/* ---------- time, score")}
 ${cut("function chain(t)", "const source = ")}
@@ -11,14 +11,15 @@ ${cut("function trailing()", "/* ---------- playback")}
 ${cut("function path(ts, vs, x, y)", "const RAISED")}
 ${cut("function parted(", "const nice = ")}
 ${cut("const pictures = ", "function faceGraphs")}
-const now = () => at_; let at_ = 0;
+const now = () => at_; let at_ = 0, behind = 0; const frameBack = () => behind;
 ${cut("const median = ", "\n")}
 ${cut("/** The frame that look k", "/** The series with the face")}
 ${cut("/** The frames of the front or the rear", "/** Brings films")}
+${cut("/** Which instant of matches.json", "/** The same points in both pictures")}
 ${cut("function cuts(back)", "function drawEdits()")}
 ${cut("function moved(", "function grainAt")}
 let drawn = null, alone = null; const scene = { draw: (...a) => { drawn = a; }, without: (r) => { alone = r; } };
-return { grounds, noise: (t, still) => { at_ = t; video.paused = !!still; return noiseAt(); }, stops: (which, n, back, way) => { noiseOn = which === "noise"; editsOn = edits2On = which === "edits"; return stop(n, back, way); }, path, parted, filmed, moved, drawAt: (k, u) => { frame = k; drawScene(u); return drawn; }, made, tightest, within, chain, nice, shownIn, lag, toPrint, windowLabel, headline, timeOf, at: (k) => { frame = k; } };`);
+return { instant: (n, still) => { frame = behind = n; video.paused = !!still; return instant(); }, grounds, noise: (t, still) => { at_ = t; video.paused = !!still; return noiseAt(); }, stops: (which, n, back, way) => { noiseOn = which === "noise"; editsOn = edits2On = which === "edits"; pairsOn = which === "pairs"; return stop(n, back, way); }, path, parted, filmed, moved, drawAt: (k, u) => { frame = k; drawScene(u); return drawn; }, made, tightest, within, chain, nice, shownIn, lag, toPrint, windowLabel, headline, timeOf, at: (k) => { frame = k; } };`);
 let bad = 0;
 const check = (ok, what) => { bad += !ok; console.log(ok ? "ok  " : "FAIL", what); };
 const A = "a".repeat(64), B = "b".repeat(64), t = [0, 33, 67, 100, 133, 167];
@@ -120,6 +121,8 @@ check(p.stops("noise", 122) === 120 && p.noise(big[120], true)?.i === 16 && p.no
 check(p.stops("noise", 125) === 120 && p.stops("noise", 126) >= 126, "it never stops across an interruption");
 check([120, 121, 124].map((n) => p.stops("noise", n, false, 1)).every((v) => v >= 126) && p.stops("noise", 120, false, -1) < 120 && p.stops("noise", 0, false, -1) === 0, "a step goes on to the next measured picture");
 check(p.stops("edits", 121) === 120 && p.stops("edits", 122, true) === 121 && p.stops("none", 122) === 122, "so does the detector's, each camera by its own pictures; without a map nothing is moved");
+p = page({ frames: { t: big, fps: 30 }, second: { at: big, own: big.map((_, k) => k - 1) }, pairs: { n: [0, 3, 6, 126], n2: [0, 2, 5, 125], points: [[], [], [], []] }, report: {} });
+check(p.stops("pairs", 4) === 3 && p.stops("pairs", 4, true) === 3 && p.instant(4, true) === -1 && p.instant(3, true) === 1 && p.instant(4) === 1 && p.instant(5) === 2 && p.instant(60) === -1 && p.instant(125) === -1, "matches stand on the two pictures they were found in; while it plays they are shown for the pictures next to those, never over far ones");
 const t60 = Array.from({ length: 720 }, (_, k) => (k * 1000) / 60);
 p = page({ frames: { t: t60, fps: 60 }, film_fps: [60, 60], tamper2: { t: Array.from({ length: 20 }, (_, k) => k / 4) }, second: { at: t60.slice(0, 300), own: t60.map((_, k) => (k < 300 ? k : -1)) }, report: {} });
 check(p.stops("edits", 600, true) === 600 && p.stops("edits", 601, true, -1) === 601 && p.stops("edits", 128, true) === 135, "a rear camera that had stopped is not brought back by its map");

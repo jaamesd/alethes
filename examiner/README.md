@@ -17,6 +17,9 @@ The viewer answers only on the machine it runs on, because recordings show faces
 The full 3D scene also needs trainers and models that aren't included ([SCENE3D.md](notes/SCENE3D.md)). Without them
 the result has no 3D view.
 
+The page's Matches and Turn views each need one public model beside the code ([MATCHES.md](notes/MATCHES.md), [TURNED.md](notes/TURNED.md)). Without it
+the view isn't there; nothing else changes.
+
 | Folder | |
 |---|---|
 | `checks/` | one folder for each check of a phone's recording; how to add one is [below](#adding-a-check) |

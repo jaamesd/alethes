@@ -31,7 +31,9 @@ from shared import align
 from shared import picture
 from shared import fast
 from shared import films as pace_of
+from checks.matches import view as matches
 from checks.noise import confidence
+from checks.turned import film as turned
 from checks.noise import grain
 from shared import made as made_
 import projected
@@ -794,7 +796,7 @@ def api_one(sid: str):
     if SID.match(sid) and os.path.exists(q := os.path.join(DATA, sid, "report.json")) and not (r := load(q)).get("structural") and r.get("verdict") == "error":
         raise HTTPException(409, "its examination failed before anything was checked.")
     with lock_for(sid):
-        body = json.dumps(finite(slim(made := build(sid)) | {"signals": signals(sid), "scene": has_scene(sid), "shape": projected.has_shape(os.path.join(DATA, sid)), "confidence": any(grain.wanted({"noise": made["report"].get(k)}) for k in confidence.CAMERAS.values()), "edits": extra(sid, "tamper.json") is not None, "edits2": extra(sid, "tamper2.json") is not None, "score": score(made["report"]), "film_fps": [film_fps(sid, x) for x in ("video.mp4", "video2.mp4")]}), separators=(",", ":"), allow_nan=False).encode()
+        body = json.dumps(finite(slim(made := build(sid)) | {"signals": signals(sid), "scene": has_scene(sid), "shape": projected.has_shape(os.path.join(DATA, sid)), "confidence": any(grain.wanted({"noise": made["report"].get(k)}) for k in confidence.CAMERAS.values()), "matches": any((extra(sid, "matches.json") or {}).get("points") or []), "turned": bool((extra(sid, "turned.json") or {}).get("t")), "edits": extra(sid, "tamper.json") is not None, "edits2": extra(sid, "tamper2.json") is not None, "score": score(made["report"]), "film_fps": [film_fps(sid, x) for x in ("video.mp4", "video2.mp4")]}), separators=(",", ":"), allow_nan=False).encode()
     return Response(gzip.compress(body, 5), media_type="application/json", headers={"Content-Encoding": "gzip"})
 
 
@@ -811,11 +813,11 @@ def extra(sid, name, asked=None):
         return None
     told = made_.told(file)
     ours = {"grain.json": grain.fits, "confidence.json": confidence.fits}.get(name)
-    return {**(told or {}), "v": str(os.stat(file).st_mtime_ns)} if (ours(load(os.path.join(d, "report.json")), told) if ours else tamper.fits(d, told)) else None
+    return {**(told or {}), "v": str(os.stat(file).st_mtime_ns)} if (ours(load(os.path.join(d, "report.json")), told) if ours else {"matches.json": matches, "turned.json": turned}.get(name, tamper).fits(d, told)) else None
 
 
-OWN = ("scene.json", "scene.bin", "wall.jpg", "wallmask.png", projected.SHAPE)
-EXTRA = ("grain.json", "confidence.json", "tamper.json", "tamper2.json")
+OWN = ("scene.json", "scene.bin", "turned.mp4", "wall.jpg", "wallmask.png", projected.SHAPE)
+EXTRA = ("grain.json", "confidence.json", "matches.json", "turned.json", "tamper.json", "tamper2.json")
 GRAIN = re.compile(r"(?:grain-(\d{1,4})(?P<thin>-thin)?\.jpg|(?P<of>tamper2?)-(?P<n>\d{1,4})\.png)")
 
 
@@ -850,7 +852,7 @@ def page():
     # the script and the styles are fetched again whenever they change
     with open(os.path.join(HERE, "viewer", "index.html")) as f:
         html = f.read()
-    for name in ("app.js", "scene.js", "rig.js", "style.css"):
+    for name in ("app.js", "scene.js", "turned.js", "rig.js", "style.css"):
         html = html.replace(f"static/{name}", f"static/{name}?v={int(os.path.getmtime(os.path.join(HERE, 'viewer', name)))}")
     return Response(html, media_type="text/html", headers={"Cache-Control": "no-cache"})
 

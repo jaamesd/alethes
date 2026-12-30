@@ -865,3 +865,7 @@ Brightness from nearby and hue from the whole garment: teal became pink, and the
 
 **A finger on the lens, the check left as it is.** The sharpness of a rim is told less surely the weaker its contrast. A smaller constant made that even, and at once put a soft fingertip (3.13) beside a weak hard edge (3.09). As it is they stand at 2.59 and 2.70.
 A weak edge that keeps its place in every picture of a hand-held film was not met in any recording.
+
+**Less 3D instead of more.** Seen from further round than about 15 degrees, every scene so far shows guesses: both cameras film from the front. The page now opens with the film itself given depth
+(SHARP, TURNED.md), 13 degrees to either side, and keeps the full scene as Around. On the three recordings looked at, faces and hands were clearly sharper there than in Around. It takes minutes and no training. What both cameras saw together is
+shown as points on the real films (MATCHES.md), with the reflected camera placed by the phone's own codes.

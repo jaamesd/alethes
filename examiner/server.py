@@ -35,7 +35,10 @@ from shared import budget
 from checks.noise import check as camnoise
 from shared import picture
 from shared import fast
+from checks.matches import place
+from checks.matches import view as matches
 from checks.noise import confidence
+from checks.turned import film as turned
 from checks.noise import grain
 import projected
 import checks
@@ -576,22 +579,12 @@ def extra(d, module, fits, venv):
         pass
 
 
-def build_scene(d):
-    """The room and person in 3D, only for looking at: after the verdict, and standing still while any recording is examined."""
-    extra(d, "checks.noise.grain", grain.current, ".venv-vitals")
-    extra(d, "checks.noise.confidence", confidence.current, ".venv-vitals")
-    extra(d, "checks.detector.tamper", tamper.current, ".venv")
-    python = os.path.join(HERE, ".venv-scene", "bin", "python")
-    if not os.path.exists(python) or not os.path.exists(os.path.join(d, "work", "video.mp4")) or (os.path.exists(os.path.join(d, "work", "scene.json")) and not scene3d.outdated(d, os.path.join(d, "work", "scene.json")) and not scene3d.older(os.path.join(d, "work", "scene.json"))):
-        return
-    if sys.platform != "darwin":  # metal-gauss draws with Metal; everything else runs without it
-        with open(os.path.join(d, "work", "scene.log"), "w") as log:
-            print("The 3D scene needs a Mac with Apple silicon.", file=log)
-        return
+def patiently(command, log):
+    """Runs what takes much memory and many minutes: once there is room for it, and standing still while any recording is examined"""
     while examining() or not budget.wait_for_room():
         time.sleep(2)
-    with open(os.path.join(d, "work", "scene.log"), "w") as log:
-        p, still = subprocess.Popen([python, os.path.join(HERE, "scene3d.py"), d], stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True), False
+    with open(log, "w") as out:
+        p, still = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=out, stderr=out, start_new_session=True, env=dict(os.environ, PYTHONPATH=HERE)), False
     while p.poll() is None:
         if examining() != still:
             still = not still
@@ -600,6 +593,25 @@ def build_scene(d):
             except ProcessLookupError:
                 pass
         time.sleep(0.5)
+
+
+def build_scene(d):
+    """The room and person in 3D, only for looking at: after the verdict, and standing still while any recording is examined."""
+    extra(d, "checks.noise.grain", grain.current, ".venv-vitals")
+    extra(d, "checks.noise.confidence", confidence.current, ".venv-vitals")
+    extra(d, "checks.matches.place", place.current, ".venv")
+    extra(d, "checks.matches.view", matches.current, ".venv-scene")
+    extra(d, "checks.detector.tamper", tamper.current, ".venv")
+    python = os.path.join(HERE, ".venv-scene", "bin", "python")
+    if os.path.exists(python) and not turned.current(d):
+        patiently([python, "-m", "checks.turned.film", d], os.path.join(d, "work", "turned.log"))
+    if not os.path.exists(python) or not os.path.exists(os.path.join(d, "work", "video.mp4")) or (os.path.exists(os.path.join(d, "work", "scene.json")) and not scene3d.outdated(d, os.path.join(d, "work", "scene.json")) and not scene3d.older(os.path.join(d, "work", "scene.json"))):
+        return
+    if sys.platform != "darwin":  # metal-gauss draws with Metal; everything else runs without it
+        with open(os.path.join(d, "work", "scene.log"), "w") as log:
+            print("The 3D scene needs a Mac with Apple silicon.", file=log)
+        return
+    patiently([python, os.path.join(HERE, "scene3d.py"), d], os.path.join(d, "work", "scene.log"))
 
 
 def queue(sid):
@@ -637,6 +649,14 @@ def requeue():
         made = os.path.join(DATA, sid, "work", "scene.json")
         if SID.match(sid) and sid not in waiting and (os.path.isdir(os.path.join(DATA, sid, "work", "scene")) or (os.path.exists(made) and scene3d.older(made))):
             scenes.submit(build_scene, os.path.join(DATA, sid))
+    scenes.submit(newest_views)
+
+
+def newest_views(most=3):
+    """The page's views for the newest recordings that were examined before there were such views, or by an earlier program"""
+    done = [os.path.join(DATA, sid) for sid in os.listdir(DATA) if SID.match(sid) and all(os.path.exists(os.path.join(DATA, sid, n)) for n in ("manifest.json", "work/scene.json"))]
+    for d in sorted(done, key=lambda d: os.path.getmtime(os.path.join(d, "manifest.json")))[-most:]:
+        build_scene(d)
 
 
 @app.get("/v1/bundle/{sid}/report")
