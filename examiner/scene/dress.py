@@ -204,12 +204,17 @@ def read(src):
 
 
 def bare(skin):
-    """Whether the chest was filmed in the face's own colour, or cannot be told. skin: skin.npz"""
-    tone = skin["tone"].sum(1)
-    of = lambda m: np.median(tone[m, :3] / tone[m, 3:], 0) if m.sum() > 50 else np.full(3, np.nan)
-    known = tone[:, 3] > 0
-    face, chest = of(known & skin["head"]), of(known & ~skin["head"] & (np.abs(skin["x"][:, 0]) < 0.13) & (skin["x"][:, 2] > 0.1))
-    return not np.linalg.norm(face / face.mean() - chest / chest.mean()) >= 0.25  # not known counts as bare
+    """Whether the chest was filmed in the face's own colour, or cannot be told: by both cameras together, and by the one that saw most of it,
+    as each has its own idea of white. skin: skin.npz"""
+    face, chest = skin["head"], ~skin["head"] & (np.abs(skin["x"][:, 0]) < 0.13) & (skin["x"][:, 2] > 0.1)
+
+    def apart(tone):
+        of = lambda m: np.median(tone[m, :3] / tone[m, 3:], 0) if m.sum() > 50 else np.full(3, np.nan)
+        a, b = of(face & (tone[:, 3] > 0)), of(chest & (tone[:, 3] > 0))
+        return np.linalg.norm(a / a.mean() - b / b.mean())
+
+    most = (skin["tone"][chest, :, 3] > 0).sum(0).argmax()
+    return not (apart(skin["tone"].sum(1)) >= 0.13 and apart(skin["tone"][:, most]) >= 0.13)  # not known counts as bare
 
 
 if __name__ == "__main__":

@@ -365,7 +365,7 @@ def fit(B, V, head, phone, hold, eyes=None, steps=700, say=print, hands=None, mi
         up = torch.einsum("nji,nbj->nbi", pr, at[torch.arange(n)[:, None], hand] - pc[:, None])[..., 2]
         th_ = torch.tensor(hold)
         v = (torch.relu(low[th_] - up) + torch.relu(up - high[th_])) / 0.004
-        gp = gp + 0.5 * (torch.where(v < 5, v**2, 10 * v - 25).mean(1) * use_grip * filmed).mean()
+        gp = gp + 3 * (torch.where(v < 5, v**2, 10 * v - 25).mean(1) * use_grip).mean()  # a finger does not pass through the phone, filmed or not
         L_, R_, low_, top_ = (at[:, b] for b in chest)
         front = torch.nn.functional.normalize(torch.linalg.cross(L_ - R_, top_ - low_), dim=1)
         front = front * torch.sign((front * (look.mean(1) - at[:, hb])).sum(1, keepdim=True)).detach() if eyes is not None else front

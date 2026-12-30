@@ -817,11 +817,11 @@ From the front the person looked right, and from the side torn: gaps, flecks of 
 | whole person, pieces free, 6000 steps | 21.2 | 24.3 | 23.0 | 23.8 | 0.97 |
 | whole person, pieces held, 2500 steps | 21.7 | 22.9 | 23.1 | 22.6 | 0.98 |
 
-- **The scores do not see it.** They are of the phone's own cameras. The free pieces score best and fray when seen from the side, so they are held: 4 mm, 6 on the head.
-- **Skin on the shirt.** Pieces of the shirt behind an arm that lay a little off took its colour. The body keeps near its learned colour now, once that has the film's light: over patches of 12 cm, and one light for each whole hand. Over 3 cm fingers came out in the colour of what they were held before.
+- **The scores do not see it.** They are of the phone's own cameras. Each kept-out frame gets 50 steps on its own camera and light first. The free pieces score best and fray when seen from the side, so they are held: 4 mm, 6 on the head.
+- **Skin on the shirt.** Pieces of the shirt behind an arm that lay a little off took its colour. The body keeps near its learned colour now, once that has the film's light: over patches of 12 cm, and one light for each whole hand. Over 3 cm fingers came out in the colour of what they were held before. A colour may be 0.12 lighter or darker than learned but only a fifth of that off in hue: at 0.07 in each of red, green and blue a quarter of the pieces near the wrist had turned the shirt's orange.
 - **Dropped on the way to the page.** `netexport.py` left out what no picture had been taken towards, which is what the learned person is for, and moved fingers by up to 5 cm onto the phone. Neither is done to a whole person.
 - **Cutting a piece in four** drew it 33 to 76 % off what it was, depending on how solid. Wider parts with less in each are 16 to 23 % off for all but the most solid.
-- **A bare chest** gets no learned person: no model makes up an unclothed body, and the pictures alone make it, as before. Nor does one that cannot be told. Told by the colour of face and chest: 0.05 apart when bare, 0.43 and 0.68 in a shirt, limit 0.25. Learned head and arms on a filmed trunk covered 0.81 of the person, where 0.98 is usual.
+- **A bare chest** gets no learned person: no model makes up an unclothed body, and the pictures alone make it, as before. Nor does one that cannot be told. Told by the colour of face and chest: 0.05 to 0.08 apart when bare, 0.18 to 0.68 in a shirt, limit 0.13, which has to be met by both cameras together and by the one that saw most of the chest. Learned head and arms on a filmed trunk covered 0.81 of the person, where 0.98 is usual.
 
 ## A shirt taken for a finger on the lens
 
@@ -837,3 +837,8 @@ glass is, and the solve put it at 6.5 cm; the room then had no pieces and the he
 - **The light beside the lens** has a fixed place on the phone. Let free, it came out at 17 to 18 mm across in three clips, and at 8 in this one, since light and glass can be moved together. It is held now, and the focal length kept nearer to what the phone tells.
 
 That clip has its glass at 17 cm. The others kept theirs, with the same errors in pixels.
+
+## Fingers before the screen they are behind
+
+The codes on the screen say which parts of the holding hand it hides, and the skeleton was told so, but gently, and only where a clear picture showed the hand. In one clip half of the joints over the phone lay before the screen,
+by up to 37 mm. Six times as strong and at all times, none do: 0.7 mm off at the middle and 3.1 at the worst tenth. The other joints are 0.1 cm further off in the pictures for it, the arms 0.2.
