@@ -91,7 +91,7 @@ const overlay = (data) => {
   const run = new Function("data", "asked", "Image", "canvas", `let frame = 0, now = () => 0, later = null, noiseOn = false, shownGrain = null, grains = new Map(); const API = "", video = { paused: false }, $ = (id) => (canvas[id] ??= { style: {}, getContext: canvas.getContext }), css = () => "#ff0000", drawNoise = () => {};
 ${src.slice(src.search(/(const|function) before\b/), src.indexOf("function seek(t)"))}
 ${cut("let editsOn = false", "function drawNoise() {").replace(/\/\*\*[^]*$/, (q) => (q.includes("function") ? q : ""))}
-return { back: (k) => { frame = k; edits2On = true; drawEdit("tamper2", $("edit2"), $("k"), true); return $("edit2").hidden ? null : shownEdit.tamper2?.n; }, leave: letPicturesGo, grains: () => grains.size, on: () => edits2On };`.replace("frameBack()", "frame"));
+return { back: (k) => { frame = k; edits2On = true; drawEdit("tamper2", $("edit2"), $("k"), true); return $("edit2").hidden ? null : shownEdit.tamper2?.n; }, leave: letPicturesGo, grains: () => grains.size, on: () => edits2On, map: (k, back) => { frame = k; const m = noiseMap(back); return m && { ...m, is: grounds(m) }; } };`.replaceAll("frameBack()", "frame"));
   class Img { set src(v) { if (v) asked.push(+v.match(/-(\d+)\.png/)[1]); this.complete = true; this.naturalWidth = 1; this.naturalHeight = 1; } }
   return run(data, asked, Img, canvas);
 };
@@ -100,6 +100,10 @@ const seenAt = Array.from({ length: 23 }, (_, k) => k / 4);
 const over = overlay({ session: "x", report: {}, frames: { t: rear, fps: 60 }, film_fps: [60, 60], second: { at: rear, own: rear.map((_, k) => k) }, tamper2: { t: seenAt, v: "1", model: "m" } });
 const before_ = over.back(243), after_ = over.back(244);
 check(before_ === 16 && after_ === 17, `after an interruption the detector shows a look from after it, never one from before (${before_} | ${after_})`);
+const trust_ = { n: [0, 120, 240, 246, 300], across: 4, down: 2, found: ["f0", "f0", "f0", "70", "f0"], missing: ["", "", "", "08", ""] };
+const maps_ = overlay({ session: "x", report: {}, frames: { t: rear, fps: 60 }, film_fps: [60, 60], second: { at: rear, own: rear.map((_, k) => (k < 300 ? k : -1)) }, trust: { front: trust_, back: trust_ } });
+check(maps_.map(243).bits === "f0" && maps_.map(244).bits === "70" && maps_.map(244, true).bits === "70" && maps_.map(301, true) === null, "the map of the noise is the nearest one, never from before an interruption, and none where the rear camera had stopped");
+check(same(maps_.map(246).is, ["unlit", "lit", "lit", "lit", "missing", "unlit", "unlit", "unlit"]), "at the picture's edge it is unclear as anywhere, not outside");
 over.leave();
 check(over.grains() === 0 && !over.on(), "a recording that was left keeps no picture waiting and no overlay on");
 const broken = [...Array.from({ length: 253 }, (_, k) => (k * 1000) / 60), ...Array.from({ length: 60 }, (_, k) => 4316.7 + (k * 1000) / 60)];
