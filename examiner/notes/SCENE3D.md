@@ -4,7 +4,7 @@
 recording and from both cameras. The viewer shows it from a place in the room, with the phone drawn where it was.
 It is for looking at; no finding rests on it.
 
-What was not filmed is left out and shows as empty. Learned models only say how deep and which way a filmed surface
+What was not filmed is left out and shows as empty, except skin and hair beside what was filmed (step 9), which only views from beside show. Learned models only say how deep and which way a filmed surface
 lies. Every colour comes from the recording. Where the examination calls the face flat, none of the head models are
 used, so a photo stays flat here too.
 
@@ -281,12 +281,12 @@ with a fixed 2 cm it threw the whole shirt away.
 
 ## Limits
 
-- **Only what was filmed.** The back of the head is a guess, in the colours beside it. A recording that only ever saw the face from the front has
+- **Little more than what was filmed.** The back of the head is a guess, in the colours beside it. A recording that only ever saw the face from the front has
   streaks and gaps on the cheeks and hair from about 45 degrees on.
   With a person in the scene the viewer turns only 20 degrees past where the phone, or its place in the glass, saw them from
   (`reach` in `viewer/scene.js`), and from about 11 degrees below to 34 above.
 - **Holes behind the head** where nothing filmed the wall. The viewer fills them with a soft blur of the room around them,
-  as light as the wall; nothing in the scene file is made up. It also hides bright pieces among the hair from the side.
+  as light as the wall; in the scene file only the filled skin and hair are made up. It also hides bright pieces among the hair from the side.
 - **Neck and shoulders** are loose from the side: plain cloth and skin give nothing to follow.
 - **Softer than the video**, glasses most of all. Reflections in the lenses are painted on.
 - **A light streak on the crown** where the ceiling shines through hair.
