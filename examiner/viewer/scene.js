@@ -640,7 +640,7 @@ export async function openScene(canvas, base, told, signal) {
         gl.uniform2f(on.film, w, h); gl.uniform2f(on.reach, WIDE / 2, TALL / 2); gl.uniform1f(on.face, back === seen > 0 ? 1 : 0); gl.uniform1f(on.mirror, back ? 1 : -1);
         gl.uniform3fv(on.top, screen[0]); gl.uniform3fv(on.bottom, screen[1]);
         gl.uniform1f(on.there, within); gl.uniform2fv(on.coded, shows); gl.uniform1f(on.glow, 0);
-        const deep_ = (back ? 1 : -1) * THICK / 2; // the lenses lie in the phone's surface, not in its middle
+        const deep_ = (back && s.middle ? 1 : -1) * THICK / 2; // the measured middle is the screen's, the usual one lies in the surface of the leading lens
         gl.uniform1f(on.rim, part);
         if (part === 0) gl.depthMask(true);
         if (within) for (let i = 0; i < SLICES; i++) {

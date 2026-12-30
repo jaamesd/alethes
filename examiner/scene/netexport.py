@@ -142,20 +142,20 @@ def faces(x_at, use):
     return acc
 from scipy.spatial.transform import Rotation as Ro
 hold = q["hold"].numpy(); node, rad = q["node"].numpy(), np.exp(q["rad"].numpy()); nq = q["nq"].numpy(); nq = nq / np.linalg.norm(nq, axis=2, keepdims=True); nx = q["nx"].numpy()
-def bent(i, d=None):
-    c = node[hold]; e = P["means"][:, None] - c; g = np.exp(-(e ** 2).sum(-1) / (2 * rad[hold] ** 2)) + 1e-6; g /= g.sum(1, keepdims=True); M = Ro.from_quat(nq[i][:, [1, 2, 3, 0]]).as_matrix()
-    if d is not None: return (np.einsum("nkij,ni->nkj", M[hold], d) * g[..., None]).sum(1)  # a direction back to rest
-    return ((np.einsum("nkij,nkj->nki", M[hold], e) + nx[i][hold]) * g[..., None]).sum(1)
-def on_the_phone(off=.003, far=50):
-    """How far each piece of a finger that is seen over the phone, and yet lies within it or beyond, has to come out to lie on it, or `off` above it; or to go back that is hidden by it. In the
-    person at rest. far: of all instants, in percent, how many it is to hold for"""
-    if not os.path.exists(src + "/body.npz"): return 0
+def bent(i, d=None, J=slice(None)):
+    k = hold[J]; c = node[k]; e = P["means"][J][:, None] - c; g = np.exp(-(e ** 2).sum(-1) / (2 * rad[k] ** 2)) + 1e-6; g /= g.sum(1, keepdims=True); M = Ro.from_quat(nq[i][:, [1, 2, 3, 0]]).as_matrix()
+    if d is not None: return (np.einsum("nkij,ni->nkj", M[k], d) * g[..., None]).sum(1)  # a direction back to rest
+    return ((np.einsum("nkij,nkj->nki", M[k], e) + nx[i][k]) * g[..., None]).sum(1)
+def off_the_phone(off=.003, far=50, rounds=4):
+    """Brings pieces of a finger that is seen over the phone, and yet lie within it or beyond, out to `off` above it, and back those that it hides.
+    far: of the instants at which they are over the phone, in percent, how many it is to hold for"""
+    if not os.path.exists(src + "/body.npz"): return
     from bodyfit import HALF, MIDDLE, SKIN, THICK
     from skin import Body
     N, Z = np.load(src + "/body.npz", allow_pickle=True), np.load(w + "/poses.npz")
-    if "grip_low" not in N.files: return 0
+    if "grip_low" not in N.files: return
     B_ = Body(src + "/body.npz"); names = [str(a) for a in B_.names]; own = B_.share(B_.tree, P["means"])[0].argmax(1); way = np.asarray(q["hold_of"]); known = Z["seen"].max(0) >= 12
-    a_ = 1 / (1 + np.exp(-P["logit_opac"][:, None] - P["seg"])); mid = np.array(MIDDLE.get(str(Z["cams"][0]), (0., 0.))); move, count = np.zeros((len(own), 3)), 0
+    a_ = 1 / (1 + np.exp(-P["logit_opac"][:, None] - P["seg"])); mid = np.array(MIDDLE.get(str(Z["cams"][0]), (0., 0.))); before, sense = P["means"].copy(), np.zeros(len(own)); ways = []
     for h, side in enumerate(N["grip_side"]):
         I = np.flatnonzero((way == h) & known); I = I[:: max(1, len(I) // 24)]
         if not side or len(I) < 5: continue
@@ -164,13 +164,21 @@ def on_the_phone(off=.003, far=50):
             if f"{b}.{side}" in names and str(b) != "wrist": on = own == names.index(f"{b}.{side}"); lo_[on], hi_[on] = N["grip_low"][h, k], N["grip_high"][h, k]
         lo_, hi_ = np.where(lo_ > 0, lo_ - SKIN + off, -9.), np.where(hi_ < 0, hi_ + SKIN - off, 9.)  # told to lie on it; how far off a finger may be is no reason to move it
         J = np.flatnonzero(((lo_ > -1) | (hi_ < 1)) & (a_[:, min(h, a_.shape[1] - 1)] >= .5 * a_.max(1)))
-        if not len(J): continue
-        x = np.array([(bent(i)[J] - Z["C"][0][i]) @ Z["R"][0][i] for i in I]); least, most = np.percentile(x[..., 2], [100 - far, far], 0); x = np.median(x, 0); over = (np.abs(x[:, :2] - mid) < np.array(HALF) + .004).all(1)
-        up = (np.maximum(lo_[J] - least, 0) - np.maximum(most - hi_[J], 0)) * over; J, up = J[up != 0], up[up != 0].clip(-.05, .05)
-        i = I[len(I) // 2]; d = np.zeros((len(own), 3)); d[J] = up[:, None] * Z["R"][0][i][:, 2]; back = bent(i, d); move[J] = back[J] / np.maximum(np.linalg.norm(back[J], axis=1, keepdims=True), 1e-9) * np.abs(up)[:, None]; count += len(J)
-    print("pieces of fingers brought out onto the phone", count, "mostly by mm", round(1000 * float(np.median(np.linalg.norm(move[move.any(1)], axis=1))), 1) if count else 0)
-    return move
-P["means"] = P["means"] + (on_the_phone(.001, 90) if q.get("whole") else on_the_phone())  # a learned hand has its form already: only what would stand in the phone gives way
+        if len(J): ways.append((I, J, lo_[J], hi_[J]))
+    for _ in range(rounds):  # a piece that was moved goes with the nodes nearest to it now, on the page too
+        need, step = np.zeros(len(own)), np.zeros((len(own), 3))
+        for I, J, lo_, hi_ in ways:
+            x = np.array([(bent(i, J=J) - Z["C"][0][i]) @ Z["R"][0][i] for i in I]); over = (np.abs(x[..., :2] - mid) < np.array(HALF) + .004).all(2); ok = over.sum(0) >= max(2, .1 * len(I)); J, lo_, hi_ = J[ok], lo_[ok], hi_[ok]
+            if not len(J): continue
+            least, most = np.nanpercentile(np.where(over[:, ok], x[:, ok, 2], np.nan), [100 - far, far], 0); up = np.maximum(lo_ - least, 0) - np.maximum(most - hi_, 0)
+            ok = (np.abs(up) > np.maximum(np.abs(need[J]), 2e-4)) & (up * sense[J] >= 0); J, up = J[ok], up[ok].clip(-.05, .05); i = I[len(I) // 2]
+            back = bent(i, up[:, None] * Z["R"][0][i][:, 2], J); need[J] = up; step[J] = back / np.maximum(np.linalg.norm(back, axis=1, keepdims=True), 1e-9) * np.abs(up)[:, None]
+        J = np.flatnonzero(need)
+        if not len(J): break
+        sense[J] = np.sign(need[J]); P["means"][J] += step[J]; hold[J] = cKDTree(node).query(P["means"][J], hold.shape[1])[1]
+    far_ = np.linalg.norm(P["means"] - before, axis=1); J = far_ > 0
+    print("pieces of fingers brought to the phone's surface", int(J.sum()), "mostly by mm", round(1000 * float(np.median(far_[J])), 1) if J.any() else 0, "still to go", int((need != 0).sum()) if ways else 0)
+off_the_phone(.001, 90) if q.get("whole") else off_the_phone()  # a learned hand has its form already: only what would stand in the phone gives way
 use = np.arange(0, len(Cs), 6); fp = 0
 for i in use:
     x = bent(int(V["i"][i])); y = (x - Cs[i]) @ Rs[i].T; u = y[:, :2] / np.maximum(y[:, 2:], .02) * [Ks[i][0, 0], Ks[i][1, 1]] + Ks[i][:2, 2]; on = (y[:, 2] > .05) & (u > 0).all(1) & (u < [720, 1280]).all(1); d = Cs[i] - x; fp = fp + bent(int(V["i"][i]), d / np.linalg.norm(d, axis=1, keepdims=True)) * on[:, None]

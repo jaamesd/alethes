@@ -215,7 +215,7 @@ def bare(skin, unlike=0.13, light=0.1):
         a, b = of(skin["head"] & (tone[:, c, 3] > 0)), of(chest & (tone[:, c, 3] > 0))
         return np.linalg.norm(a / a.mean() - b / b.mean())
 
-    saw = [c for c in range(tone.shape[1]) if got[c] > light * got.max()]
+    saw = [c for c in range(tone.shape[1]) if got[c] > 0 and got[c] >= light * got.max()]
     return not (saw and all(apart(c) >= unlike for c in saw))  # not known counts as bare
 
 

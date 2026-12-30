@@ -54,4 +54,6 @@ def tinted(c, ref, most, dark=0.6):
     d = c - ref
     a = (d * u).sum(1, keepdim=True)
     b = d - a * u
-    return ref + torch.minimum(torch.maximum(a, -most.clamp_min(dark)), most) * u + b * (most / 5 / b.norm(dim=1, keepdim=True).clamp_min(1e-9)).clamp(max=1)
+    a = torch.minimum(torch.maximum(a, -most.clamp_min(dark)), most)
+    left = (1 + a / ref.norm(dim=1, keepdim=True).clamp_min(1e-6)).clamp(0, 1)  # the darker, the less it takes to change a hue
+    return ref + a * u + b * (left * most / 5 / b.norm(dim=1, keepdim=True).clamp_min(1e-9)).clamp(max=1)

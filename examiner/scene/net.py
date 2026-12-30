@@ -320,8 +320,9 @@ class Unfilmed:
     @torch.no_grad()
     def learn(s):  # its colours as the pictures have them: what was filmed nearby, of the same sort, says how far they are off
         known = (s.shown > 6).cpu().numpy(); x = s.G["means"].cpu().numpy(); c = s.colour.cpu().numpy(); own = (Pe["sh"][:nP, 0] * C0 + .5).cpu().numpy(); solid_ = (torch.sigmoid(Pe["logit_opac"][:nP]) > .3).cpu().numpy(); d, j = cKDTree(Pe["means"][:nP].cpu().numpy()[solid_]).query(x[known], 6, workers=-1)
-        if len(d) == 0 or (d[:, 0] < .01).sum() < 300: return  # too little was filmed to go by
-        ok = (d[:, 0] < .01) & np.isfinite(d[:, -1]); now = own[solid_][j[ok]].mean(1); was = c[known][ok];
+        ok = (d[:, 0] < .01) & np.isfinite(d[:, -1])
+        if ok.sum() < 300: return  # too little was filmed to go by
+        now = own[solid_][j[ok]].mean(1); was = c[known][ok];
         # over a wide patch, as light changes: over a narrow one, what lay behind a finger or an arm would colour it
         g_ = np.random.default_rng(0); few = g_.permutation(len(was))[:30000]; at_ = g_.permutation(nP)[:20000]; T = cKDTree(np.c_[x[known][ok][few] / .12, was[few] / .1]); _, j = T.query(np.c_[x[at_] / .12, c[at_] / .1], min(300, len(few)), workers=-1)
         by = ((np.median(now[few][j], 1) + .03) / (np.median(was[few][j], 1) + .03)).clip(.5, 2); hand_ = WHOLE["hand"]

@@ -844,7 +844,7 @@ The codes on the screen say which parts of the holding hand it hides, and the sk
 by up to 37 mm. Six times as strong and at all times, none do: 0.7 mm off at the middle and 3.1 at the worst tenth. The other joints are 0.1 cm further off in the pictures for it, the arms 0.2.
 
 A learned finger is thicker than the 8 mm the skeleton allows for, so with every joint behind the screen up to 5 mm of fingertip still came through it. On the way to the page such pieces go back to the phone's surface, where a real
-fingertip flattens too: 264 of 222,000 pieces, by 5.5 mm mostly. A hidden point now counts as behind only where a picture could have told: with the parts of the hand named, and away from the glare of the LED.
+fingertip flattens too: 261 of 222,000 pieces, by 5.9 mm mostly. Counted are the instants at which a piece is over the phone, in every way of holding it, and after a move it is looked at again: on the page it goes with the nodes nearest to its new place. A hidden point now counts as behind only where a picture could have told: with the parts of the hand named, and away from the glare of the LED.
 
 **Pieces cut in four: the head's once, instead of all of them and the head's twice.** 22.85 and 21.29 dB against 22.82 and 21.35, 127,000 pieces instead of 302,000, a file of 4.6 MB instead of 7.3, and the fit takes less than half the time. From the side the cheek is a
 little coarser, the nose a little clearer, shirt and arms the same.
