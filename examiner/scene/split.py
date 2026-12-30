@@ -42,3 +42,13 @@ def hands_shown(i, score, hold_of, holds, every=8, held=()):
         if side:
             shown[k, "LR".index(side)] = True
     return shown
+
+
+def tinted(c, ref, most):
+    """Colours no further from ref than most in brightness and a fifth of that in hue (tensors). A limb a little off its place
+    would otherwise leave skin on the shirt behind it, and take the shirt's colour"""
+    u = ref / ref.norm(dim=1, keepdim=True).clamp_min(1e-6)
+    d = c - ref
+    a = (d * u).sum(1, keepdim=True)
+    b = d - a * u
+    return ref + a.clamp(-most, most) * u + b * (most / 5 / b.norm(dim=1, keepdim=True).clamp_min(1e-9)).clamp(max=1)

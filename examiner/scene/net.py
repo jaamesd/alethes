@@ -12,7 +12,7 @@ sys.path[0] = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(1, os.path.join(sys.path[0], "scene"))
 import os, sys, json, math, time, numpy as np, cv2, torch, torch.nn.functional as F
 from scipy.spatial import cKDTree
-from scene.split import hands_shown, heads, kept_out
+from scene.split import hands_shown, heads, kept_out, tinted
 from scipy.spatial.transform import Rotation as Ro
 sys.path.insert(1, os.path.join(os.path.dirname(sys.path[0]), "third_party", "metal-gauss"))
 from metal_gauss.metal_backend import render as raster
@@ -182,13 +182,13 @@ def bind(x):  # the nodes that carry each piece, by where it is at the reference
 hold = bind(Pe["means"][:nP])
 LARGE = .02 if WHOLE is not None else .014
 class Held:  # a learned person has its form already: the pictures may move its pieces a little, and may not thin it out
-    def __init__(s): s.x, s.size, s.solid = Pe["means"][:nP].detach().clone(), Pe["log_scales"][:nP].detach().clone(), Pe["logit_opac"][:nP].detach().clone(); s.far, s.tint = X(np.where(WHOLE["head"] > .5, .006, .004))[:, None], X(np.where(WHOLE["head"] > .5, 1., .07) / C0)[:, None]
+    def __init__(s): s.x, s.size, s.solid = Pe["means"][:nP].detach().clone(), Pe["log_scales"][:nP].detach().clone(), Pe["logit_opac"][:nP].detach().clone(); s.far, s.tint = X(np.where(WHOLE["head"] > .5, .006, .004))[:, None], X(np.where(WHOLE["head"] > .5, 1., .12))[:, None]
 
     @torch.no_grad()
     def __call__(s):
         d = Pe["means"][:nP] - s.x; Pe["means"][:nP] = s.x + d * (s.far / d.norm(dim=1, keepdim=True).clamp_min(1e-9)).clamp(max=1)
         Pe["log_scales"][:nP] = torch.minimum(torch.maximum(Pe["log_scales"][:nP], s.size - .7), s.size + .4); Pe["logit_opac"][:nP] = torch.maximum(Pe["logit_opac"][:nP], s.solid - 1.5)
-        if TEACH is not None and TEACH.learned: ref_ = TEACH.G["sh"][:, 0]; Pe["sh"][:nP, 0] = torch.minimum(torch.maximum(Pe["sh"][:nP, 0], ref_ - s.tint), ref_ + s.tint)  # an arm a little off its place leaves skin on the shirt behind it
+        if TEACH is not None and TEACH.learned: Pe["sh"][:nP, 0] = (tinted(Pe["sh"][:nP, 0] * C0 + .5, TEACH.G["sh"][:, 0] * C0 + .5, s.tint) - .5) / C0
 HELD = Held() if WHOLE is not None else None
 def moved(x, q, hold, i):
     c = node[hold]; d = x[:, None] - c; w_ = torch.exp(-(d ** 2).sum(-1) / (2 * rad[hold].exp() ** 2)) + 1e-6; w_ = w_ / w_.sum(1, keepdim=True); Q = unit(nq[i])[hold]; T = nx[i][hold]

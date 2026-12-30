@@ -3,12 +3,15 @@ import os
 import sys
 
 import numpy as np
+import torch
 from scipy.spatial.transform import Rotation as Ro
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path[:0] = [HERE, os.path.join(HERE, "scene")]
 from dress import AXES, FINGER, LIMB, bare, finer, joints, own_head, similar
 from pick import H, W, fit, outline, spread
+
+from scene.split import tinted
 
 fails = 0
 
@@ -82,6 +85,13 @@ expect("a shirt is told from a bare chest, in the light and in shade", not bare(
 none = skin([30, 90, 60])
 none["tone"][:200] = 0
 expect("with no face to go by it counts as bare, and nothing is made up", bare(none))
+
+# colours
+skin_, shirt = torch.tensor([[0.45, 0.29, 0.23]]), torch.tensor([[0.8, 0.4, 0.1]])
+most = torch.tensor([[0.12]])
+hue = lambda c: (c / c.sum(1, keepdim=True))[0]
+expect("skin before a shirt keeps its hue", (hue(tinted(shirt, skin_, most)) - hue(skin_)).abs().max() < 0.03, hue(tinted(shirt, skin_, most)).numpy().round(3))
+expect("and may be lit", torch.allclose(tinted(1.2 * skin_, skin_, most), 1.2 * skin_))
 
 # pictures
 im = fit(np.zeros((300, 90, 3), np.uint8))
