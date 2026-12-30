@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Alethes</title>
+<link rel="icon" href="./icon.png">
+<link rel="stylesheet" href="./style.css">
+</head>
+<body data-recording="rec">
+<p id="message" role="status"></p>
+<main id="main" aria-busy="true" hidden>
+  <nav><button id="all" type="button">‹ Recordings</button></nav>
+  <section class="stage" id="stage">
+    <div class="screen" id="screen">
+      <video id="video" muted playsinline loop preload="auto"></video>
+      <canvas id="grain" aria-hidden="true" hidden></canvas>
+      <canvas id="noise" aria-hidden="true" hidden></canvas>
+      <canvas id="proof" aria-hidden="true" hidden></canvas>
+      <svg id="overlay" aria-hidden="true"></svg>
+      <span class="tag">Front</span>
+      <p id="noisekey" hidden><span><i style="background:var(--noise)"></i>the camera's noise <i style="background:var(--bad)"></i>missing</span><b id="noisewait"></b></p>
+      <p id="proofkey" hidden></p>
+      <p id="editkey" hidden><i style="background:var(--bad)"></i>looks edited to <span id="editor"></span>, not counted</p>
+      <div class="modes" id="picturemodes" role="tablist" aria-label="Front camera" hidden></div>
+    </div>
+    <div class="screen" id="second" hidden>
+      <video id="video2" muted playsinline loop preload="auto"></video>
+      <canvas id="edit2" aria-hidden="true" hidden></canvas>
+      <canvas id="proof2" aria-hidden="true" hidden></canvas>
+      <span class="tag">Back</span>
+      <p id="editkey2" hidden><i style="background:var(--bad)"></i>looks edited, not counted</p>
+      <div class="modes" id="picturemodes2" role="tablist" aria-label="Back camera" hidden></div>
+    </div>
+    <div class="screen" id="head" hidden>
+      <canvas id="head3d" role="img" aria-label="The room, the person and the phone in 3D, rebuilt from the video and seen from a fixed place in the room. Drag to turn around them, pinch or scroll to come closer, double-click to go back."></canvas>
+      <i id="crop" hidden></i>
+      <span class="tag">3D</span>
+      <div class="modes" id="scenemodes" role="tablist" aria-label="3D seen from" hidden></div>
+    </div>
+  </section>
+  <section class="told">
+    <header>
+      <p id="date"></p>
+      <h1 id="clock"></h1>
+      <p id="within"></p>
+      <p id="score"></p>
+    </header>
+    <div id="claims"></div>
+  </section>
+  <section class="evidence" id="evidence" aria-label="Evidence"></section>
+</main>
+<div id="browser" class="page" hidden>
+  <h1 class="brand"><img src="./icon.png" alt="" width="36" height="36">Alethes</h1>
+  <section id="phone"></section>
+  <section id="runs"></section>
+  <section id="compare"></section>
+</div>
+<div id="tip" role="tooltip" hidden></div>
+<div id="loupe" role="tooltip" hidden></div>
+<script type="importmap">{ "imports": { "scene": "./scene.js", "rig": "./rig.js" } }</script>
+<script src="./app.js" type="module"></script>
+</body>
+</html>
