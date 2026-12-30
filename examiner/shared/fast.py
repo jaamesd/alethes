@@ -58,12 +58,13 @@ def told(author, seq, hash_):
 
 
 def index(manifest):
-    """Every block by its id. A receipt's entry link leads to the block it is for, whichever way the notary was told of it."""
+    """Every block by its id. A receipt's entry link leads to the block it is for, and nowhere if it names none the way the session says it does."""
     blocks = {block_id(b["block"]): b["block"] for b in manifest["blocks"]}
-    meant = {told(b["author"], b["seq"], i): i for i, b in blocks.items() if b["kind"] in ("open", "commit", "close")}
+    version = next((b["data"]["version"] for b in blocks.values() if b["kind"] == "open"), 2)
+    meant = {told(b["author"], b["seq"], i) if version >= 3 else i: i for i, b in blocks.items() if b["kind"] in ("open", "commit", "close")}
     for i, b in blocks.items():
         if b["kind"] == "receipt":
-            links = [{**l, "id": meant.get(l["id"], l["id"])} if l["rel"] == "entry" else l for l in b["links"]]
+            links = [{**l, "id": meant.get(l["id"], "")} if l["rel"] == "entry" else l for l in b["links"]]
             blocks[i] = {**b, "links": links}
     return blocks
 

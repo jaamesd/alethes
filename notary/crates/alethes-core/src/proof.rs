@@ -295,6 +295,7 @@ pub struct FilmReport {
     /// parts of the film, and how many there were of it when it was made
     pub parts: usize,
     pub recorded: usize,
+    /// Its recorder ended it here. How soon after the last picture, only the whole recording shows.
     pub closed: bool,
     pub notaries: Vec<Word>,
     /// how closely each part is dated by enough notaries: half of the parts, and the worst
@@ -331,6 +332,9 @@ pub fn check(
     let ids: Vec<Hash32> = proof.chain.iter().map(|b| b.id()).collect();
     // what was signed and receipted for each of them
     let version = evidence::session_version(proof.chain.iter());
+    if !(OLDEST_SESSION..=SESSION_VERSION).contains(&version) {
+        said("unsupported version");
+    }
     let told: Vec<Hash32> = proof.chain.iter().map(|b| b.told(version)).collect();
     let at: HashMap<Hash32, usize> = told.iter().enumerate().map(|(i, id)| (*id, i)).collect();
     let session = ids.first().copied().unwrap_or(Hash32::ZERO);

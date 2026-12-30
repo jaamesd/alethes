@@ -24,6 +24,8 @@ public struct FastRecordingDetail: Codable, Sendable {
     public var frames: [Int]
     public var slots: Int
     public var closed: Bool
+    // ended soon enough after the last picture that nothing can have followed
+    public var whole: Bool
     public var ok: Bool
     public var failed: [String]
     public var checks: [FastCheck]
@@ -91,7 +93,7 @@ public enum FastBundle {
             return "\(size)@\(date.timeIntervalSince1970)"
         }
         guard let manifest = stamp("manifest.json") else { return nil }
-        return ["4", manifest, stamp(FastRecorder.sidecarName) ?? "-", Set(extra).subtracting(notaries(dir).map(\.key)).sorted().joined(separator: ","), "\(minNotaries)", "\(maxWindowMs)"].joined(separator: "|")
+        return ["5", manifest, stamp(FastRecorder.sidecarName) ?? "-", Set(extra).subtracting(notaries(dir).map(\.key)).sorted().joined(separator: ","), "\(minNotaries)", "\(maxWindowMs)"].joined(separator: "|")
     }
 
     // The same answer as `verify`, kept from the last time while nothing it rests on has changed:
@@ -139,7 +141,7 @@ public enum FastBundle {
         return FastRecordingDetail(
             sessionHex: r.session.hex, dateMs: open?.timeMs ?? 0, durationMs: end >= start ? end - start : 0, commits: commits.count,
             frames: [commits.filter { $0.link(Rel.video) != nil }.count, commits.filter { $0.link(Rel.video2) != nil }.count],
-            slots: r.slots.count, closed: blocks.last?.isKind(.close) ?? false, ok: r.ok, failed: r.failed,
+            slots: r.slots.count, closed: blocks.last?.isKind(.close) ?? false, whole: r.closed, ok: r.ok, failed: r.failed,
             checks: r.checks.map { FastCheck(name: $0.name, ok: $0.ok, detail: $0.detail) },
             windowMin: windows.first, windowMedian: windows.isEmpty ? nil : windows[windows.count / 2], windowMax: windows.last,
             gaps: r.gaps.map { FastGap(from: $0.fromSlot, to: $0.toSlot, ms: $0.ms) },

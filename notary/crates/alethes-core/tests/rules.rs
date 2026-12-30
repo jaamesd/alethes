@@ -1709,6 +1709,24 @@ fn a_session_is_held_to_the_form_it_declares() {
     assert!(!ok(&retold(&sim, &foreign, true, false)));
 }
 
+// Everything else stays right, so nothing but the form of these two receipts can give it away.
+#[test]
+fn a_receipt_in_the_old_form_does_not_count_in_a_new_session() {
+    let sim = honest();
+    let end = retold(&sim, &Block::id, true, false);
+    let mut m = sim.manifest();
+    let close = sim.head;
+    let old = |s: &&Signed| s.block.link(rel::ENTRY) == Some(close);
+    let told = m.blocks.iter().find(|s| s.id() == close).unwrap();
+    let told = told.block.told(SESSION_VERSION);
+    m.blocks.retain(|s| s.block.link(rel::ENTRY) != Some(told));
+    m.blocks.extend(end.blocks.iter().filter(old).cloned());
+    m.evidence = None;
+    let r = report(&sim, &m);
+    assert!(!r.ok && !r.closed);
+    assert!(r.failed().contains(&"receipts.coverage"));
+}
+
 #[test]
 fn an_old_session_is_held_to_the_old_form() {
     let v: serde_json::Value =

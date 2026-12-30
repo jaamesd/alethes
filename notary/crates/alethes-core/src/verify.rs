@@ -279,7 +279,7 @@ pub fn verify_with(m: &Manifest, read: &dyn Fn(&str) -> Option<Vec<u8>>, p: &Pol
             problems.insert(s.id(), why);
         }
     }
-    // what a receipt names as its entry leads to the block that was meant; to itself if that is not here
+    // what a receipt names as its entry leads to the block that was meant, and to no block if none here was told that way
     let session_kinds = [kind::OPEN, kind::COMMIT, kind::CLOSE];
     let ours = listed
         .iter()
@@ -287,7 +287,7 @@ pub fn verify_with(m: &Manifest, read: &dyn Fn(&str) -> Option<Vec<u8>>, p: &Pol
     let meant: HashMap<Hash32, Hash32> = ours.map(|(id, b)| (b.told(version), *id)).collect();
     let entry_of = |receipt: &Block| {
         let entry = receipt.link(rel::ENTRY)?;
-        Some(meant.get(&entry).copied().unwrap_or(entry))
+        Some(meant.get(&entry).copied().unwrap_or(Hash32::ZERO))
     };
 
     let mut a = Acc {

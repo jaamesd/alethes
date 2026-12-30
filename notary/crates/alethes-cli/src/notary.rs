@@ -230,6 +230,8 @@ impl Shared {
         // the first one says when the block was there, a later one only that it still was
         match g.receipts.get(&entry) {
             Some(first) if *first == r => {}
+            // the second one can come again too, after another reconnect
+            Some(_) if g.repeated.contains(&r) => {}
             Some(_) => g.repeated.push(r),
             None => {
                 g.receipts.insert(entry, r);

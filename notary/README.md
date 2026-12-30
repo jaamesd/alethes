@@ -109,8 +109,8 @@ platform that converts videos changes every hash.
 
 - **Size.** Measured with two local notaries: about 0.5 MB an hour idle and 70 MB an hour during a recording. Nothing
   is ever removed from `ticks.log`.
-- **Crashes.** A receipt is sent once its leaf has been handed to the operating system, and a tick is published once it
-  and its leaves have been synced. If the notary crashes, nothing it gave out is lost.
+- **Crashes.** A receipt is sent once its leaf has been handed to the operating system, and a tick is published once it,
+  its leaves and the numbers they came under have been synced. If the notary crashes, nothing it gave out is lost.
 - **Power cuts.** On macOS the sync doesn't empty the drive's own cache, so a power cut can lose the last moments,
   including ticks that were already published. `--full-sync` closes that gap, but ticks can then stall for hundreds of
   milliseconds. On Linux the flag changes nothing.

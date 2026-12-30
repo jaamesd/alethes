@@ -169,6 +169,8 @@ struct Writer {
     safe: std::fs::File,
     journal: File,
     journal_path: PathBuf,
+    // whether the journal has anything the disk may not
+    unsynced: bool,
     full_sync: bool,
 }
 
@@ -188,6 +190,7 @@ impl Writer {
                 if self.journal.buffer().len() + bytes.len() > self.journal.capacity() {
                     self.log.flush()?;
                 }
+                self.unsynced = true;
                 self.journal.write_all(&bytes)
             }
             LogMsg::Renew(bytes) => {
@@ -213,6 +216,10 @@ impl Writer {
             LogMsg::Sync(end, done) => {
                 self.flush()?;
                 sync(self.log.get_ref(), self.full_sync)?;
+                // a tick that is out must not outlive the numbers under it: they could be given away again
+                if std::mem::take(&mut self.unsynced) {
+                    sync(self.journal.get_ref(), self.full_sync)?;
+                }
                 use std::os::unix::fs::FileExt;
                 self.safe.write_all_at(&end.to_be_bytes(), 0)?;
                 let _ = done.send(());
@@ -694,6 +701,7 @@ impl Store {
                 .open(safe_path)?,
             journal: append(&journal_path)?,
             journal_path,
+            unsynced: false,
             full_sync,
         };
         std::thread::spawn(move || {
