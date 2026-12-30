@@ -68,9 +68,6 @@ if o["body"] and os.path.exists(src + "/body.npz"):
     from skin import Body
 
     BODY = Body(src + "/body.npz")
-    f_ = BODY.faces; e1_ = np.cross(BODY.rest[f_[:, 1]] - BODY.rest[f_[:, 0]], BODY.rest[f_[:, 2]] - BODY.rest[f_[:, 0]]); BODY.out = np.zeros_like(BODY.rest)
-    for k_ in range(3): np.add.at(BODY.out, f_[:, k_], e1_)
-    BODY.out /= np.linalg.norm(BODY.out, axis=1, keepdims=True) + 1e-12
     from lay import HEAD
     ISHEAD = np.array([a.startswith(HEAD) for a in BODY.names])
 def carry(x, i, back=False):  # reference -> instant i, or back; with a skeleton the reference is the body at rest, arms away from the chest
@@ -177,7 +174,7 @@ for i in range(n):
 nq, nx = X(q0, True), X(x0, True); rad = X(np.log(np.clip(reach, .004, .06)), True)
 def bind(x):  # the nodes that carry each piece, by where it is at the reference instant
     global nrm, near_
-    if BODY is not None: d_, j_ = BODY.tree.query(x.detach().cpu().numpy(), workers=-1); nrm = X(BODY.out[BODY.skin[j_]]); near_ = X(d_ < .012)
+    if BODY is not None: n_, d_ = BODY.outward(x.detach().cpu().numpy()); nrm = X(n_); near_ = X(d_ < .012)
     with torch.no_grad(): return torch.cat([torch.cdist(a, node).topk(o["near"], largest=False)[1] for a in x.split(20000)])
 hold = bind(Pe["means"][:nP])
 LARGE = .02 if WHOLE is not None else .014
@@ -309,13 +306,14 @@ class Unfilmed:
 
     def __init__(s):
         s.G = {k: v[:nP].detach().clone() for k, v in Pe.items() if k != "seg"}; s.hold = hold.clone(); s.colour, s.learned = s.G["sh"][:, 0] * C0 + .5, False; s.rng = np.random.default_rng(1); s.shown, s.squarely = torch.zeros(nP, device=dev), torch.zeros(nP, device=dev)
+        size = s.G["log_scales"].exp().sort(1).values; area = (size[:, 1] * size[:, 2] / .004 ** 2).clamp_min(.2)  # a large piece fills more pixels, and is no better known for it
         for q in train[::2]:
             if not hasP[q]: continue
-            c = s.colour.clone().requires_grad_(True); y, r, a, b = s.at(int(V["i"][q])); Q = unit(qv[q]); R = mat(Q)
-            with torch.no_grad(): square = ((F.cosine_similarity(rot(moved(s.G["means"], s.G["quats"], s.hold, int(V["i"][q]))[2], nrm[:nP]), Cv[q] - y) - .35) / .35).clamp(0, 1)
+            c = s.colour.clone().requires_grad_(True); Q = unit(qv[q]); R = mat(Q); a, b = s.G["log_scales"].exp(), torch.sigmoid(s.G["logit_opac"])
+            with torch.no_grad(): y, r, turned = moved(s.G["means"], s.G["quats"], s.hold, int(V["i"][q])); square = ((F.cosine_similarity(rot(turned, nrm[:nP]), Cv[q] - y) - .5) / .35).clamp(0, 1)
             rgb = raster((y - Cv[q]) @ R.T, mul(Q.expand(len(y), 4), r), a, b, ((c - .5) / C0)[:, None], X_K(V["K"][q], .5), eye, W // 2, H // 2, sh_degree=0, near=.08, far=100.)[0]
-            _, pm, u = truth(q, .5); (rgb.sum(-1) * u * (pm > .5)).sum().backward(); g_ = c.grad.abs().sum(1) / 3; s.shown += g_; s.squarely += g_ * square
-        size = s.G["log_scales"].exp().sort(1).values; area = (size[:, 1] * size[:, 2] / .004 ** 2).clamp_min(.2); s.shown /= area; s.squarely /= area  # a large piece fills more pixels, and is no better known for it
+            _, pm, u = truth(q, .5); (rgb.sum(-1) * u * (pm > .5)).sum().backward(); g_ = c.grad.abs().sum(1) / 3; s.shown += g_ / area; s.squarely += g_ / area * square
+        if BODY is not None: s.squarely = torch.where(X(BODY.worn(s.G["means"].cpu().numpy().astype(float)).astype(np.float32)) > 0, s.shown, s.squarely)
         s.new = 1 - believed(s.squarely); print("of the learned person never filmed %.2f, nor squarely %.2f" % (float((s.shown < 3).float().mean()), float((s.new > .5).float().mean())), flush=True)
 
     @torch.no_grad()
