@@ -69,6 +69,7 @@ function seek(t) {
 /** The frames of the front or the rear film that the map over it was measured in, by the page's numbers; null without a map */
 function measured(back) {
   if (proofOn && data.trust) { const n = data.trust[back ? "back" : "front"]?.n; return n ? (back && data.second?.own ? n.map((v) => data.second.own.indexOf(v)).filter((v) => v >= 0) : n) : null; }
+  if (pairsOn && data.pairs) return back ? data.pairs.n2.map((v) => (data.second?.own ? data.second.own.indexOf(v) : v)).filter((v) => v >= 0) : data.pairs.n;
   const told = back ? edits2On && data.tamper2 : noiseOn ? data.report.noise?.series : editsOn && data.tamper;
   if (!told?.t) return null;
   if (!back && noiseOn) return told.t.map((_, k) => (told.seen?.[k] === null || k >= told.states.length ? -1 : pictureOf(told, k))).filter((v) => v >= 0);
@@ -383,11 +384,11 @@ function drawGrain(to, img) {
   img.sure = sure;
 }
 /* where a public detector thinks the picture was edited; shown only */
-let editsOn = false, edits2On = false, shownEdit = {};
+let editsOn = false, edits2On = false, shownEdit = {}, pairsOn = false, held = null;
 // while playing, the picture before may stand until the next is here
 const near = (last, img) => !!last && !video.paused && !missing(img) && Math.abs(last.n - img.n) <= 1;
 // nothing more is fetched for a recording that was left
-function letPicturesGo() { noiseOn = editsOn = edits2On = proofOn = false; drawProof(); shownGrain = null; shownEdit = {}; for (const img of grains.values()) { img.onload = img.onerror = null; if (!img.complete) img.src = ""; } grains.clear(); }
+function letPicturesGo() { noiseOn = editsOn = edits2On = proofOn = pairsOn = false; held = null; drawProof(); drawPairs(); shownGrain = null; shownEdit = {}; for (const img of grains.values()) { img.onload = img.onerror = null; if (!img.complete) img.src = ""; } grains.clear(); }
 const missing = (img) => !!img?.complete && !img.naturalWidth; // it could not be fetched
 const again = () => { for (const [k, img] of grains) if (missing(img)) grains.delete(k); };
 function editAt(i, of) {
@@ -441,6 +442,37 @@ function drawProof() {
   }
   // one key for both pictures
   if (anew) $("proofkey").replaceChildren(...Object.entries(says).filter(([v]) => !parts.length || $("proof").has?.has(v) || $("proof2").has?.has(v)).map(([v, name]) => h("span", {}, h("i", { style: `background:${v === "outside" ? "#777" : `rgb(${ink[v].slice(0, 3)})`}` }), name)));
+}
+/** Which instant of matches.json the picture shown belongs to, or -1 */
+function instant() {
+  const n = data?.pairs?.n;
+  if (!n?.length) return -1;
+  const a = Math.max(0, before(n, frame, (v) => v)), i = n[a + 1] != null && n[a + 1] - frame < frame - n[a] ? a + 1 : a;
+  return video.paused ? (n[i] === frame && (!data.second?.own || data.second.own[frameBack()] === data.pairs.n2[i]) ? i : -1) : Math.abs(data.frames.t[n[i]] - data.frames.t[frame]) <= 60 ? i : -1; // a film that stands still stands on the very pictures
+}
+/** The same points in both pictures (checks/matches/view.py). The one pointed at is ringed in both */
+function drawPairs() {
+  const i = pairsOn && !rearGone() ? instant() : -1, points = i < 0 ? [] : data.pairs.points[i], limit = 10 * (data?.pairs?.fits ?? 0);
+  if (held && held.i !== i) held = null;
+  $("pairkey").hidden = !pairsOn;
+  if (pairsOn) $("pairkey").replaceChildren(...(!data.pairs ? [data.missed?.pairs ? "not made yet" : "loading"] : !points.length ? ["no matches here"] : [["--good", data.pairs.by === "codes" ? "fits the codes" : "fits"], ["--bad", "off"]].map(([ink, name]) => h("span", {}, h("i", { style: `background:var(${ink})` }), name))));
+  ["pairs", "pairs2"].forEach((id, back) => {
+    const c = $(id); c.hidden = !points.length;
+    if (c.hidden) return;
+    const box = c.getBoundingClientRect(), q = devicePixelRatio || 1, W = Math.round(box.width * q), H = Math.round(box.height * q), g = c.getContext("2d");
+    if (c.width !== W || c.height !== H) { c.width = W; c.height = H; }
+    g.clearRect(0, 0, W, H);
+    points.forEach((p, k) => {
+      const x = p[2 * back] / 1000 * W, y = p[2 * back + 1] / 1000 * H, me = held?.k === k;
+      g.beginPath(); g.arc(x, y, (me ? 4.5 : 2.6) * q, 0, 7); g.fillStyle = css(p[4] <= limit ? "--good" : "--bad"); g.globalAlpha = held && !me ? 0.45 : 1; g.fill();
+      if (me) { g.beginPath(); g.arc(x, y, 11 * q, 0, 7); g.lineWidth = 2.5 * q; g.strokeStyle = "#fff"; g.stroke(); }
+    });
+  });
+}
+function pointPair(e, back) {
+  const i = instant(), box = $(back ? "pairs2" : "pairs").getBoundingClientRect(), points = i < 0 ? [] : data.pairs.points[i];
+  const off = points.map((p) => Math.hypot(box.left + p[2 * back] / 1000 * box.width - e.clientX, box.top + p[2 * back + 1] / 1000 * box.height - e.clientY)), k = off.indexOf(Math.min(...off));
+  held = off[k] < 30 ? { i, k } : null; drawPairs();
 }
 function drawEdits() { drawEdit("tamper", $("grain"), $("editkey"), editsOn); drawEdit("tamper2", $("edit2"), $("editkey2"), edits2On); }
 function drawEdit(of, g0, says, wanted) {
@@ -518,7 +550,7 @@ function snug(host) {
   const room = host.parentElement.clientWidth - 16, need = host.scrollWidth;
   if (room > 0 && need > room) host.style.zoom = Math.max(0.5, room / need);
 }
-const snugAll = new ResizeObserver((all) => all.forEach((q) => q.target.querySelectorAll(".modes").forEach(snug)));
+const snugAll = new ResizeObserver((all) => { all.forEach((q) => q.target.querySelectorAll(".modes").forEach(snug)); if (pairsOn) drawPairs(); });
 function choices(host, names, chosen, pick) {
   host.hidden = names.length < 2;
   host.replaceChildren(...names.map(([id, word]) => h("button", { type: "button", role: "tab", "aria-selected": String(id === chosen), onclick: (e) => { e.stopPropagation(); pick(id); } }, word)));
@@ -701,30 +733,33 @@ function drawEvidence() {
 
 /* ---------- the scene in 3D ---------- */
 
-let scene = null;
+let scene = null, loads = 0;
 async function loadScene(sid, signal) {
-  const mine = asking;
+  const mine = asking, load = ++loads;
   scene?.close(); scene = null;
-  $("head").hidden = !(data.scene || data.shape); fit();
-  if (!data.scene && !data.shape) return;
+  $("head").hidden = !(data.scene || data.shape || data.turned); fit();
+  if ($("head").hidden) return;
+  const scene_ = data.scene || data.shape, turns = data.turned && (seenFrom === "turn" || !scene_);
   // a canvas keeps its old drawing context, so each recording gets a new one
   const canvas = $("head3d").cloneNode(); canvas.removeAttribute("style"); $("head3d").replaceWith(canvas);
   const says = $("head").querySelector(".tag"); says.textContent = "Loading 3D";
-  const made = await (data.shape ? (await import("rig")).openShape : openScene)(canvas, `${API}/${sid}`, (part) => { if (mine === asking) says.textContent = `Loading 3D, ${pct(part)}`; }, signal);
-  if (mine !== asking) return made?.close();
-  says.textContent = made?.guessed ? "3D, unfilmed parts guessed" : "3D";
+  const made = await (turns ? (await import("turned")).openTurned(canvas, `${API}/${sid}`, data.stamp, video, signal) : (data.shape ? (await import("rig")).openShape : openScene)(canvas, `${API}/${sid}`, (part) => { if (mine === asking && load === loads) says.textContent = `Loading 3D, ${pct(part)}`; }, signal));
+  if (mine !== asking || load !== loads) return made?.close();
+  if (turns && !made) { data.turned = false; return loadScene(sid, signal); }
+  says.textContent = made?.turned ? "3D, guessed depth" : made?.guessed ? "3D, unfilmed parts guessed" : "3D";
   scene = made; $("head").hidden = !made;
   sceneModes(); fit();
   drawScene(now());
 }
-let seenFrom = "around";
+let seenFrom = "turn";
 function sceneModes() {
   if (!scene) return;
-  if (!scene.modes.includes(seenFrom)) seenFrom = "around";
-  const pick = (id) => { seenFrom = id; scene.from(id); sceneModes(); };
-  choices($("scenemodes"), scene.modes.map((m) => [m, { around: "Around", front: "Front", back: "Back" }[m]]), seenFrom, pick);
-  if (seenFrom !== "around") scene.from(seenFrom);
-  $("crop").hidden = seenFrom === "around";
+  // with the film itself to turn, the scene need not be seen from the cameras' places as well
+  const modes = data.turned ? ["turn", ...(data.scene || data.shape ? ["around"] : [])] : scene.modes, at = scene.turned ? "turn" : modes.includes(seenFrom) && seenFrom !== "turn" ? seenFrom : "around";
+  const pick = (id) => { seenFrom = id; if (!scene || (id === "turn") !== !!scene.turned) loadScene(data.session, leaving?.signal).catch(console.error); else { scene.from(id); sceneModes(); } };
+  choices($("scenemodes"), modes.map((m) => [m, { turn: "Turn", around: "Around", front: "Front", back: "Back" }[m]]), at, pick);
+  if (at !== "around") scene.from(at);
+  $("crop").hidden = at === "around" || at === "turn";
 }
 /** By how many patterns the screen's colours trail its codes, as filmed: a phone may draw the two by different paths. */
 function trailing() {
@@ -758,7 +793,7 @@ function drawOutline() {
 function paint() {
   if (!data) return;
   const t = now();
-  drawOutline(); drawNoise(); drawEdits(); drawProof();
+  drawOutline(); drawNoise(); drawEdits(); drawProof(); drawPairs();
   const said = rests; rests = headline(t, performance.now(), said, video.paused ? 0 : 200);
   if (rests !== said) slow.forEach((f) => f(t));
   paints.forEach((p) => p(t));
@@ -825,7 +860,7 @@ function fit() {
   const tall = Math.round(Math.min(most, space / (n * 9 / 16 + (three ? 9 / 16 : 0)), high * 0.72)), slim = tall * 9 / 16;
   $("stage").style.setProperty("--room", `${tall}px`);
   // the scene is a wide view: it takes what the videos leave
-  $("stage").style.setProperty("--scene", `${Math.round(Math.max(slim, Math.min(tall * 1.35, space - n * slim)))}px`);
+  $("stage").style.setProperty("--scene", `${Math.round(Math.max(slim, Math.min(tall * (data?.turned && (seenFrom === "turn" || !(data.scene || data.shape)) ? 9 / 16 : 1.35), space - n * slim)))}px`);
 }
 
 function drawAll() {
@@ -932,21 +967,23 @@ async function fetched(key, file, wants) {
   const got = await fetch(`${API}/${sid}/${file}?stamp=${encodeURIComponent(data.stamp)}`, { signal: leaving?.signal }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
   if (data !== now) return;
   data[key] = got ?? undefined; (data.missed ??= {})[key] = !got;
-  drawNoise(); drawEdits(); drawProof(); settle();
+  drawNoise(); drawEdits(); drawProof(); drawPairs(); settle();
   if (!got && wants()) { clearTimeout(later); later = setTimeout(() => { if (data === now && wants()) fetched(key, file, wants); }, 5000); }
 }
 function pictureModes() {
   const lit = data.report.content?.rig?.scene?.stretches?.length, ofNoise = !lit && data.confidence, proof = lit || ofNoise ? [["proof", "Confidence"]] : [];
-  const both = (id) => { proofOn = id === "proof"; drawProof(); if (proofOn && ofNoise) fetched("trust", "confidence.json", () => proofOn); };
-  choices($("picturemodes2"), [["picture", "Input"], ...(data.second ? proof : []), ...(data.second && data.edits2 ? [["edits", "Detector"]] : [])], proofOn ? "proof" : edits2On ? "edits" : "picture", (id) => { again(); both(id); if (proofOn) noiseOn = editsOn = false; edits2On = id === "edits"; pictureModes(); drawNoise(); drawEdits(); settle(); if (edits2On) fetched("tamper2", "tamper2.json", () => edits2On); });
-  const ways = [["picture", "Input"], ...proof, ...(data.report.noise?.series?.states ? [["noise", "Noise"]] : []), ...(data.edits ? [["edits", "Detector"]] : [])];
-  choices($("picturemodes"), ways, proofOn ? "proof" : noiseOn ? "noise" : editsOn ? "edits" : "picture", (id) => {
-    again(); both(id); if (proofOn) edits2On = false; noiseOn = id === "noise"; editsOn = id === "edits"; pointed = shownGrain = null; shownEdit = {};
+  const pairs = data.second && data.matches ? [["pairs", "Matches"]] : [];
+  const both = (id) => { proofOn = id === "proof"; pairsOn = id === "pairs"; held = null; drawPairs(); if (pairsOn) fetched("pairs", "matches.json", () => pairsOn); drawProof(); if (proofOn && ofNoise) fetched("trust", "confidence.json", () => proofOn); };
+  choices($("picturemodes2"), [["picture", "Input"], ...(data.second ? proof : []), ...pairs, ...(data.second && data.edits2 ? [["edits", "Detector"]] : [])], proofOn ? "proof" : pairsOn ? "pairs" : edits2On ? "edits" : "picture", (id) => { again(); both(id); if (proofOn || pairsOn) noiseOn = editsOn = false; edits2On = id === "edits"; pictureModes(); drawNoise(); drawEdits(); settle(); if (edits2On) fetched("tamper2", "tamper2.json", () => edits2On); });
+  const ways = [["picture", "Input"], ...proof, ...pairs, ...(data.report.noise?.series?.states ? [["noise", "Noise"]] : []), ...(data.edits ? [["edits", "Detector"]] : [])];
+  choices($("picturemodes"), ways, proofOn ? "proof" : pairsOn ? "pairs" : noiseOn ? "noise" : editsOn ? "edits" : "picture", (id) => {
+    again(); both(id); if (proofOn || pairsOn) edits2On = false; noiseOn = id === "noise"; editsOn = id === "edits"; pointed = shownGrain = null; shownEdit = {};
     pictureModes(); drawNoise(); drawEdits(); settle();
     if (noiseOn) fetched("grain", "grain.json", () => noiseOn); else if (editsOn) fetched("tamper", "tamper.json", () => editsOn);
   });
 }
 $("screen").onpointerdown = $("screen").onpointermove = (e) => { const q = $("screen").getBoundingClientRect(); pointed = noiseOn && !e.target.closest(".modes") ? { x: (e.clientX - q.left) / q.width, y: (e.clientY - q.top) / q.height, cx: e.clientX, cy: e.clientY } : null; if (noiseOn) drawNoise(); };
+["screen", "second"].forEach((id, back) => { $(id).addEventListener("pointermove", (e) => { if (pairsOn && data?.pairs) pointPair(e, back); }); $(id).addEventListener("pointerleave", () => { if (held) { held = null; drawPairs(); } }); });
 const letGo = () => { if (pointed) { pointed = null; drawNoise(); } };
 $("screen").onpointerleave = (e) => { if (e.pointerType !== "touch") letGo(); };
 $("screen").onpointercancel = letGo; addEventListener("scroll", letGo, { passive: true });
