@@ -780,7 +780,10 @@ Scores stay within 0.9 dB, mostly within 0.2, up as often as down; the holding h
 **Filled skin past the box.** Places are stored within a box round what was filmed, and filled skin beyond it was thrown away: up to 28 % of a head's and neck's, by up to 7 cm, a gap behind the neck. The box now holds the whole skeleton.
 
 **A camera without a record of its glass.** Where the older fit could not tell how bright one camera's glass is, nothing else measured it either. Told by drawing, the rear camera's in the dim room went from 17.9 to 21.3 dB for the
-room, 18.5 to 20.1 for the hand and 16.5 to 17.6 for the person.
+room, 18.5 to 20.1 for the hand and 16.5 to 17.6 for the person. The head there is left as it is: with the body's light the person fell to 17.4.
+
+**A sleeve as wide behind as in front.** Circles through what was filmed of an arm, 2 cm at a time, to lay the missing skin on. On a made-up sleeve the outline was off by 2 px and not 10. On filmed arms, with 50 degrees of them hidden and
+held against what was filled in, it was no better: typically 3.9 mm off against 3.1 in one clip, 2.8 against 3.3 in another, and the worst tenth 9.9 and 12.1 against 9.0 and 9.7. Dropped.
 
 ## A reflection half as bright as filmed
 

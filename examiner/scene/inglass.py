@@ -132,12 +132,17 @@ def light(w, s, rows, mask=None, who="room", moving=None):
     return out
 
 
-def relit(s, got, body=()):
+def relit(s, got, body=None):
     """The scene's `glass` with the room's columns as light() found them: gain, person's gain, shift, person's shift, the room's tint, the person's; and the body's gain a colour after them"""
+    body = body or {}
     for name in {*got, *body}:
-        g = np.array((s.get("glass") or {}).get(name) or [[1, 1, 0, 0]] * len({**body, **got}[name]), float)
+        old, own = (s.get("glass") or {}).get(name), None if s.get("wall") else (s.get("own") or {}).get(name)
+        g = np.array(old or [[1, 1, 0, 0]] * len({**body, **got}[name]), float)
         if g.shape[1] < 10:  # no tints yet
             g = np.c_[g[:, :4], np.ones((len(g), 6))]
+        if not old and own:  # what the viewer goes by where nothing was told of the glass
+            o = np.array(own, float)
+            g = np.c_[o[:, :3].mean(1), o[:, 4:7].mean(1), o[:, 3], o[:, 7], o[:, :3] / o[:, :3].mean(1, keepdims=True), o[:, 4:7] / o[:, 4:7].mean(1, keepdims=True)]
         if name in got:
             v = got[name]
             g[:, 0] = v[:, :3].mean(1).clip(0.02, 3)

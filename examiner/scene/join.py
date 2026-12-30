@@ -278,8 +278,9 @@ def limbs(B, x):
     return np.where(head > 0.1, 3, np.where(arm[0] > 0.5, 1, np.where(arm[1] > 0.5, 2, 0)))
 
 
-def in_phone(B, x, Z, hold, most=12, slack=0.003):
-    """Which places at rest lie inside the phone in a third of the instants in which it is held each way: (places, 4). `Z`: poses.npz; `hold`: the way at every instant"""
+def in_phone(B, x, to, Z, hold, most=12, slack=0.003):
+    """Which places at rest lie inside the phone, or have it between them and the skin `x` they were lifted off, in a third of the instants in which it is held each way: (places, 4).
+    `Z`: poses.npz; `hold`: the way at every instant"""
     from bodyfit import HALF, MIDDLE, THICK
 
     out, known = np.zeros((len(x), 4), bool), Z["seen"].max(0) >= 12
@@ -290,8 +291,12 @@ def in_phone(B, x, Z, hold, most=12, slack=0.003):
             continue
         I, inside = I[np.unique(np.linspace(0, len(I) - 1, most).astype(int))], np.zeros(len(x))
         for i in I:
-            y = (B.forth(W, x, i)[0] - Z["C"][0][i]) @ Z["R"][0][i]
-            inside += (np.abs(y[:, :2] - middle) < np.array(HALF) + slack).all(1) & (y[:, 2] < slack) & (y[:, 2] > -THICK - slack)
+            a, b = ((B.forth(W, q, i)[0] - Z["C"][0][i]) @ Z["R"][0][i] for q in (x, to))
+            hit = np.zeros(len(x), bool)
+            for f in np.linspace(0, 1, 6):  # nothing is lifted by more than five times the phone's thickness
+                y = a + f * (b - a)
+                hit |= (np.abs(y[:, :2] - middle) < np.array(HALF) + slack).all(1) & (y[:, 2] < slack) & (y[:, 2] > -THICK - slack)
+            inside += hit
         out[:, h] = inside > len(I) / 3
     return out
 
@@ -396,7 +401,6 @@ def healed(B, rows, p, unit, phone=None, head=None, reach=0.07, step=0.004, bare
     part = limbs(B, at)
     ok = skin[tri].all(1) & ((part < 3) | (head is not None) & ~of_face(B, at))  # the hair is filled too, but the old face stays the one to look at
     at, n, part = at[ok], n[ok], part[ok]
-    taken = in_phone(B, at, *phone) if phone is not None else np.zeros((len(at), 4), bool)
     own_part = limbs(B, x[J])
 
     def about(j):
@@ -430,7 +434,7 @@ def healed(B, rows, p, unit, phone=None, head=None, reach=0.07, step=0.004, bare
             value = np.zeros(len(at), np.uint8)
             value[ok] = np.where(gap[ok], 3, there[nearest(j, at[ok], part[ok])])
             done[there.tobytes()] = value
-        show |= np.where(taken[:, hold], 0, done[there.tobytes()]).astype(np.uint8) << 2 * hold
+        show |= done[there.tobytes()] << 2 * hold
     ok = show > 0
     if not ok.any():
         return rows[:0]
@@ -438,7 +442,12 @@ def healed(B, rows, p, unit, phone=None, head=None, reach=0.07, step=0.004, bare
     up, along, near = about(np.arange(len(J)))
     g = np.exp(-0.5 * (along / np.maximum(0.6 * near, 0.006)[:, None]) ** 2) + 1e-12
     g /= g.sum(1, keepdims=True)
-    at = at + n * np.clip((up * g).sum(1) - 0.002, -0.004, 0.03)[:, None]  # what was filmed stays on top
+    to = at + n * np.clip((up * g).sum(1) - 0.002, -0.004, 0.03)[:, None]  # what was filmed stays on top
+    if phone is not None:
+        for hold, there in enumerate(in_phone(B, at, to, *phone).T):
+            show[there] &= 255 - (3 << 2 * hold)
+        to, n, part, show = to[show > 0], n[show > 0], part[show > 0], show[show > 0]
+    at = to
     low, high = np.array(p["low"]), np.array(p["high"])
     where = (at / unit - low) / (high - low)
     ok = ((where >= 0) & (where <= 1)).all(1)

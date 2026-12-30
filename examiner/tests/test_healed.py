@@ -108,9 +108,10 @@ few = other.copy()
 few[own[seen] == 1, 9] = 0
 for side in (v[seen][:, 0] < 0.24, v[seen][:, 0] > 0.38):
     few[np.flatnonzero((own[seen] == 1) & side)[:50], 9] = 255
-few[own[seen] == 0, 17] = 3
+few[own[seen] != 1, 17] = 3
 few[own[seen] == 1, 17] = 15  # the second way, the arm's two ends are all there is
-x = places(healed(B, few, p, 1.0), p)
+got = healed(B, few, p, 1.0)
+x = places(got[(got[:, 17] >> 2 & 3) > 0], p)
 check("a hold with few pieces is filled like any other", ((x[:, 0] > 0.26) & (x[:, 0] < 0.36)).sum() > 300)
 lone = rows.copy()
 lone[own[seen] == 1, 9] = 0
@@ -134,8 +135,11 @@ class Still:  # a body that does not move
     forth = staticmethod(lambda W, x, i: (x, None))
 
 
-got = in_phone(Still, np.r_[[v[own == 1].mean(0)], [[0.0, 0, 0]]], Z, way)
-check("the phone takes the place of skin only as it is held that way", got.tolist() == [[True, False, False, False], [False] * 4])
+spot = v[own == 1].mean(0)
+at = np.array([spot, [0.0, 0, 0], spot + [0, 0, 0.02], spot + [0, 0, 0.02]])
+got = in_phone(Still, at, np.r_[at[:3], at[3:] - [[0, 0, 0.04]]], Z, way)
+check("the phone takes the place of skin only as it is held that way", got[:3].tolist() == [[True, False, False, False], [False] * 4, [False] * 4])
+check("and of skin that would come out behind it", got[3].tolist() == [True, False, False, False])
 names = ["spine03", "neck01", "head", "eye.L"]
 parts = [tube((0, -0.3, 0), (0, 0.2, 0), 0.13, 0), tube((0, 0.2, 0), (0, 0.3, 0), 0.05, 1), tube((0, 0.3, 0), (0, 0.5, 0), 0.09, 2), tube((-0.03, 0.42, 0.085), (0.03, 0.42, 0.085), 0.005, 3)]
 v, own = np.concatenate([p[0] for p in parts]), np.concatenate([p[2] for p in parts])

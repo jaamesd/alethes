@@ -46,6 +46,8 @@ alone = relit(dict(glass=dict(front=[[1.0, 0.5, 0, 0.1, 1, 1, 1, 0.9, 1, 1.1]]))
 check("and is put in where the room's could not be told", alone[:10] == [1.0, 0.5, 0, 0.1, 1, 1, 1, 0.9, 1, 1.1] and alone[10:] == [0.3, 0.2, 0.1])
 none = relit({}, {}, dict(front=np.array([[0.3, 0.2, 0.1, 0.0]] * 3)))["glass"]["front"]
 check("also where that camera had no record, or one without tints", none == [[1, 1, 0, 0, 1, 1, 1, 1, 1, 1, 0.3, 0.2, 0.1]] * 3 and len(relit(dict(glass=dict(front=[[1.0, 0.5, 0, 0.1]])), {}, dict(front=np.array([[0.3, 0.2, 0.1, 0.0]])))["glass"]["front"][0]) == 13)
+seen = relit(dict(own=dict(front=[[0.5, 0.4, 0.3, 0.02, 0.6, 0.6, 0.6, 0.03]])), {}, dict(front=np.array([[0.3, 0.2, 0.1, 0.0]])))["glass"]["front"][0]
+check("without a wall the room keeps the light it was seen in", np.allclose(np.array(seen[4:7]) * seen[0], [0.5, 0.4, 0.3], atol=1e-3) and seen[2:4] == [0.02, 0.03])
 plain = tone(np.full((900, 3), 0.2), np.full((900, 3), 0.08), shift=False)
 check("a gain alone is the whole of it", abs(plain[3]) < 1e-6 and np.abs(plain[:3] * 0.2 - 0.08).max() < 0.01)
 
