@@ -7,7 +7,7 @@ start() {
   mkdir -p $run
   local built=${run:h:h}/../../notary/target/release/alethes-notary
   # a new file, since macOS stops a program whose file is written over
-  [[ -z ${NOTARY_BIN:-} && $built -nt $bin ]] && { rm -f $bin; cp $built $bin }
+  [[ -z ${NOTARY_BIN:-} && ( ! -e $bin || $built -nt $bin ) ]] && { rm -f $bin; cp $built $bin }
   for i in 1 2; do
     nohup $bin --listen 127.0.0.1:878$i --tick-ms ${TICK_MS:-25} --data-dir $run/$i --peer http://127.0.0.1:878$((3 - i)) ${=EXTRA:---no-beacons} >>$run/$i.log 2>&1 &
     echo $! >$run/$i.pid
