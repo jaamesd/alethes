@@ -849,5 +849,8 @@ fingertip flattens too: 264 of 222,000 pieces, by 5.5 mm mostly. A hidden point 
 **Pieces cut in four: the head's once, instead of all of them and the head's twice.** 22.85 and 21.29 dB against 22.82 and 21.35, 127,000 pieces instead of 302,000, a file of 4.6 MB instead of 7.3, and the fit takes less than half the time. From the side the cheek is a
 little coarser, the nose a little clearer, shirt and arms the same.
 
+**A black watch as a brown patch.** What keeps skin from taking the shirt's colour held it also from going dark. Darker keeps the hue, so 0.6 is allowed instead of 0.12: 22.85 to 23.89 dB in the glass, and a watch where the patch was. A few dark specks
+at the edges of fingers came with it.
+
 **A finger on the lens, the check left as it is.** The sharpness of a rim is told less surely the weaker its contrast. A smaller constant made that even, and at once put a soft fingertip (3.13) beside a weak hard edge (3.09). As it is they stand at 2.59 and 2.70.
 A weak edge that keeps its place in every picture of a hand-held film was not met in any recording.
