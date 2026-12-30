@@ -20,6 +20,8 @@ from metal_gauss import mcmc
 w = os.path.abspath(sys.argv[1]); src, out = w + "/views", w + "/net"
 o = dict(steps=6000, room=350000, person=200000, nodes=900, near=4, hold=8, arap=1.0, calm=1.0, mask=0.3, depth=0.3, seed=0, shot=0, light=1, brush=0.3, skin=0.05, flat=0.02, body=1, lamp=1, along=0.1, face=400, hands=400, grip=4, alone=1)  # alone: the person only, before the pictures themselves, for a scene that takes its room from fit.py; face: nodes more on the features, which move apart from the head; hands: nodes more on them, for fingers are thinner than the rest lie apart; lamp: the phone lights the person as a lamp in their hand would; brush: how far through the room is handed over; body: carried by bodyfit.py's skeleton where there is one
 BODY = None
+o.update(whole=1, side=1.0)  # whole: begin with the whole person of dress.py, who also teaches what no picture shows, as strongly as side
+if os.path.exists(os.path.join(src, "dressed.npz")) and os.path.exists(os.path.join(src, "body.npz")): o.update(steps=2500, person=400000)  # it has its form already
 for a in sys.argv[2:]: k, v = a.split("="); o[k] = type(o[k])(float(v))
 ALONE = bool(o["alone"])
 if ALONE: o["room"], o["brush"] = 3000, 0  # what is left of it is not drawn
@@ -126,6 +128,7 @@ def cloud(x, c, most, cap):
     d = np.clip(cKDTree(x).query(x, 4)[0][:, 1:].mean(1), 1e-4, cap); m = len(x); pad = lambda a, v: np.concatenate([a, np.full((most - m, *a.shape[1:]), v)])
     G = dict(means=pad(x, 0.), quats=np.tile([1., 0, 0, 0], (most, 1)), log_scales=pad(np.log(d)[:, None].repeat(3, 1), -7.), logit_opac=pad(np.full(m, -1.), -9.), sh=pad(((c - .5) / C0)[:, None], 0.))
     return {k: X(v, True) for k, v in G.items()}, m
+WHOLE = dict(np.load(src + "/dressed.npz")) if o["whole"] and BODY is not None and os.path.exists(src + "/dressed.npz") else None
 def on_arms():  # below the elbow a piece may be there in one way of holding the phone and not in another: hidden, an arm's place is only a guess
     a = np.zeros(o["person"], np.float32); a[:nP] = BODY.share(BODY.tree, Pe["means"][:nP].detach().cpu().numpy().astype(float))[0][:, [q.startswith(("lowerarm", "wrist", "finger", "metacarpal")) for q in BODY.names]].sum(1) > .5; return X(a)
 MAY = torch.ones((o["person"], S), device=dev)  # whether a piece may be seen at all in each way of holding
@@ -134,6 +137,7 @@ if BODY is not None and os.path.exists(src + "/hands.npz"):
     h_, g_ = np.load(src + "/hands.npz"), np.load(src + "/body.npz")
     held = [str(a) if (b > -9).any() else "" for a, b in zip(g_["grip_side"], g_["grip_low"])] if "grip_low" in g_.files else []  # where no picture showed it on the phone the side is a guess
     SHOWN = hands_shown(V["i"][h_["q"]], h_["s"], hold_of, S, o["hold"], held)
+    if WHOLE is not None: SHOWN[:] = True  # an arm that ends at the wrist is stranger than a hand put where the skeleton has it
     print("hands in view, left and right, by way of holding", SHOWN.tolist(), "held by", held)
 @torch.no_grad()
 def unseen():  # what is above the elbow is always there; a hand that no picture shows is nowhere to be drawn
@@ -144,7 +148,11 @@ def unseen():  # what is above the elbow is always there; a hand that no picture
         own = X(w_[:, [q.startswith(("wrist", "finger", "metacarpal")) and q.endswith(side) for q in BODY.names]].sum(1) > .5) > 0
         for k in np.flatnonzero(~SHOWN[:, j]): Pe["seg"][:nP, k] = torch.where(own, torch.full_like(Pe["seg"][:nP, k], -12.), Pe["seg"][:nP, k]); MAY[:nP, k] *= (~own).float()
     a = Pe["logit_opac"][:nP]; hid = MAY[:nP].amin(1) < 1; a[hid] = a[hid].clamp(max=5.); a[MAY[:nP].amax(1) < 1] = -9.  # else a hidden piece grows ever denser until it shows
+if WHOLE is not None: px, pc, px_all, ph_ = WHOLE["x"].astype(float), WHOLE["c"], WHOLE["x"], np.zeros(len(WHOLE["x"]), int)
 Rm, nR = cloud(rx, rc, o["room"], .03); Pe, nP = cloud(px, pc, o["person"], .008); sg = np.zeros((o["person"], S)); at = np.stack([cKDTree(px_all[ph_ == h]).query(px, distance_upper_bound=.02)[0] < .02 if (ph_ == h).sum() > .1 * len(ph_) else np.ones(len(px), bool) for h in range(S)], 1)
+if WHOLE is not None:
+    with torch.no_grad():
+        for k_, v_ in dict(quats=WHOLE["q"], log_scales=np.log(WHOLE["s"].clip(3e-4, .02)), logit_opac=np.log(WHOLE["a"].clip(.01, .99) / (1 - WHOLE["a"].clip(.01, .99)))).items(): Pe[k_][:nP] = X(v_)
 sg[:len(px)] = np.where(at | ~at.any(1, keepdims=True), 0., -2.); sg = sg * (BODY is None); Pe["seg"] = X(sg, True); arms = on_arms() if BODY is not None else None; BODY is not None and unseen(); print("pieces some hold lacks %.2f" % (~at).any(1).mean())
 # ---- the nodes: spread evenly over the person; each knows its neighbours
 def spread(x, m):
@@ -172,6 +180,16 @@ def bind(x):  # the nodes that carry each piece, by where it is at the reference
     if BODY is not None: d_, j_ = BODY.tree.query(x.detach().cpu().numpy(), workers=-1); nrm = X(BODY.out[BODY.skin[j_]]); near_ = X(d_ < .012)
     with torch.no_grad(): return torch.cat([torch.cdist(a, node).topk(o["near"], largest=False)[1] for a in x.split(20000)])
 hold = bind(Pe["means"][:nP])
+LARGE = .02 if WHOLE is not None else .014
+class Held:  # a learned person has its form already: the pictures may move its pieces a little, and may not thin it out
+    def __init__(s): s.x, s.size, s.solid = Pe["means"][:nP].detach().clone(), Pe["log_scales"][:nP].detach().clone(), Pe["logit_opac"][:nP].detach().clone(); s.far, s.tint = X(np.where(WHOLE["head"] > .5, .006, .004))[:, None], X(np.where(WHOLE["head"] > .5, 1., .07) / C0)[:, None]
+
+    @torch.no_grad()
+    def __call__(s):
+        d = Pe["means"][:nP] - s.x; Pe["means"][:nP] = s.x + d * (s.far / d.norm(dim=1, keepdim=True).clamp_min(1e-9)).clamp(max=1)
+        Pe["log_scales"][:nP] = torch.minimum(torch.maximum(Pe["log_scales"][:nP], s.size - .7), s.size + .4); Pe["logit_opac"][:nP] = torch.maximum(Pe["logit_opac"][:nP], s.solid - 1.5)
+        if TEACH is not None and TEACH.learned: ref_ = TEACH.G["sh"][:, 0]; Pe["sh"][:nP, 0] = torch.minimum(torch.maximum(Pe["sh"][:nP, 0], ref_ - s.tint), ref_ + s.tint)  # an arm a little off its place leaves skin on the shirt behind it
+HELD = Held() if WHOLE is not None else None
 def moved(x, q, hold, i):
     c = node[hold]; d = x[:, None] - c; w_ = torch.exp(-(d ** 2).sum(-1) / (2 * rad[hold].exp() ** 2)) + 1e-6; w_ = w_ / w_.sum(1, keepdim=True); Q = unit(nq[i])[hold]; T = nx[i][hold]
     y = ((rot(Q, d) + T) * w_[..., None]).sum(1); Q = Q * torch.sign((Q * Q[:, :1]).sum(-1, keepdim=True)).detach(); Q = unit((Q * w_[..., None]).sum(1)); return y, mul(Q, unit(q)), Q
@@ -277,9 +295,57 @@ def by_brush():  # an ordinary trainer, given every picture of the room in one l
     G = ply(at + "/room.ply"); shutil.rmtree(at); print("room by brush", len(cam), "pictures", len(G["means"]), "pieces %.0f s" % (time.time() - t1), flush=True); return G
 
 
+class Unfilmed:
+    """The learned person as it came, moved as the person moves. Seen from where no camera was it says what the pictures do not: the form everywhere, the colour of what they never showed."""
+
+    def __init__(s):
+        s.G = {k: v[:nP].detach().clone() for k, v in Pe.items() if k != "seg"}; s.hold = hold.clone(); s.colour, s.learned = s.G["sh"][:, 0] * C0 + .5, False; s.rng = np.random.default_rng(1); s.shown = torch.zeros(nP, device=dev)
+        for q in train[::2]:
+            if not hasP[q]: continue
+            c = s.colour.clone().requires_grad_(True); y, r, a, b = s.at(int(V["i"][q])); Q = unit(qv[q]); R = mat(Q); rgb = raster((y - Cv[q]) @ R.T, mul(Q.expand(len(y), 4), r), a, b, ((c - .5) / C0)[:, None], X_K(V["K"][q], .5), eye, W // 2, H // 2, sh_degree=0, near=.08, far=100.)[0]
+            _, pm, u = truth(q, .5); (rgb.sum(-1) * u * (pm > .5)).sum().backward(); s.shown += c.grad.abs().sum(1) / 3
+        size = s.G["log_scales"].exp().sort(1).values; s.shown /= (size[:, 1] * size[:, 2] / .004 ** 2).clamp_min(.2)  # a large piece fills more pixels, and is no better known for it
+        s.new = 1 / (1 + (s.shown / 3) ** 2); print("of the learned person never filmed %.2f" % float((s.new > .5).float().mean()), flush=True)
+
+    @torch.no_grad()
+    def at(s, i):
+        y, r, _ = moved(s.G["means"], s.G["quats"], s.hold, i); return y, r, s.G["log_scales"].exp(), torch.sigmoid(s.G["logit_opac"])
+
+    def camera(s, i):  # anywhere around, at all of the person or closely at the head or a hand
+        with torch.no_grad():
+            w = s.rng.random(); L = s.close[0 if w < .35 else 1 + int(s.rng.integers(2)) if w < .6 else 3]; at_ = moved(s.G["means"][L], s.G["quats"][L], s.hold[L], i)[0].mean(0).cpu().numpy()
+        far = s.rng.uniform(.45, .8) if w < .6 else s.rng.uniform(.8, 1.5); yaw, up_ = s.rng.uniform(-np.pi, np.pi), s.rng.uniform(-.35, .7); d = np.array(V["down"], float); a = np.cross(d, [1, 0, 0] if abs(d[0]) < .7 else [0, 1, 0]); a /= np.linalg.norm(a); b = np.cross(d, a)
+        C = at_ + far * (np.cos(up_) * (np.cos(yaw) * a + np.sin(yaw) * b) - np.sin(up_) * d); z = at_ - C; z /= np.linalg.norm(z); x = np.cross(d, z); x /= np.linalg.norm(x); return np.stack([x, np.cross(z, x), z]), C
+
+    @torch.no_grad()
+    def learn(s):  # its colours as the pictures have them: what was filmed nearby, of the same sort, says how far they are off
+        known = (s.shown > 6).cpu().numpy(); x = s.G["means"].cpu().numpy(); c = s.colour.cpu().numpy(); own = (Pe["sh"][:nP, 0] * C0 + .5).cpu().numpy(); solid_ = (torch.sigmoid(Pe["logit_opac"][:nP]) > .3).cpu().numpy(); d, j = cKDTree(Pe["means"][:nP].cpu().numpy()[solid_]).query(x[known], 6, workers=-1)
+        ok = d[:, 0] < .01; now = own[solid_][j[ok]].mean(1); was = c[known][ok];
+        # over a wide patch, as light changes: over a narrow one, what lay behind a finger or an arm would colour it
+        g_ = np.random.default_rng(0); few = g_.permutation(len(was))[:30000]; at_ = g_.permutation(nP)[:20000]; T = cKDTree(np.c_[x[known][ok][few] / .12, was[few] / .1]); _, j = T.query(np.c_[x[at_] / .12, c[at_] / .1], min(300, len(few)), workers=-1)
+        by = ((np.median(now[few][j], 1) + .03) / (np.median(was[few][j], 1) + .03)).clip(.5, 2); hand_ = WHOLE["hand"]
+        for a in (True, False):  # a hand is small and held before all sorts of things: one light for all of it
+            m, n = hand_[at_] & ((x[at_, 0] > 0) == a), (h_ := hand_[known][ok] & ((x[known][ok][:, 0] > 0) == a)).sum()
+            if n > 50: by[m] = ((np.median(now[h_], 0) + .03) / (np.median(was[h_], 0) + .03)).clip(.5, 2)
+        d, j = cKDTree(np.c_[x[at_] / .03, c[at_] / .1]).query(np.c_[x / .03, c / .1], 8, workers=-1); f = 1 / (d + .05); by = (by[j] * f[..., None]).sum(1) / f.sum(1, keepdims=True); s.learned = True; s.G["sh"][:, 0] = X((c * by - .5) / C0)
+
+    def loss(s, i):
+        R, C = s.camera(i); R_, C_ = X(R), X(C); K = [[620., 0, 256], [0, 620., 256], [0, 0, 1]]; Q = X(quat(R)); back = float(s.rng.random())
+        def look(y, r, a, b, sh, extra):
+            y = (y - C_) @ R_.T; f = lambda c: raster(y, mul(Q.expand(len(y), 4), r), a, b, c, X_K(K, 1), eye, 512, 512, sh_degree=0, near=.08, far=100.); rgb, al, _ = f(sh); two = f(((torch.stack([(1 / y[:, 2].clamp_min(.08)) / 4, extra, extra], 1) - .5) / C0)[:, None])[0]; return rgb + (1 - al)[..., None] * back, al, two[..., 0], two[..., 1]
+        with torch.no_grad(): y, r, a, b = s.at(i); t, ta, tz, new = look(y, r, a, b, s.G["sh"], s.new); new = (new / ta.clamp_min(.1)).clamp(0, 1) * (ta > .1); new = F.max_pool2d(new[None, None], 5, 1, 2)[0, 0]
+        y, r, _ = moved(Pe["means"][:nP], Pe["quats"][:nP], hold, i); m, ma, mz, _ = look(y, r, Pe["log_scales"][:nP].exp(), torch.sigmoid(Pe["logit_opac"][:nP] + Pe["seg"][:nP, hold_of[i]]), Pe["sh"][:nP], torch.zeros(nP, device=dev))
+        k = .15 + .85 * new; e = (m - t).abs().mean(-1) * new; return .8 * e.mean() + .2 * ((1 - ssim(m, t)) * new).mean() + .4 * ((ma - ta).abs() * k).mean() + .3 * (((mz - tz) / tz.clamp_min(.05)).abs().clamp(max=.4) * k * (ta > .9)).mean()
+
+
+X_K = lambda K, sc: torch.tensor(np.diag([sc, sc, 1.]) @ np.array(K, float), dtype=torch.float32)
 hasP = {q: float((PM[q] > 127).float().mean()) > .004 for q in range(N)}
+TEACH = Unfilmed() if WHOLE is not None and o["side"] else None
+if TEACH is not None:
+    f_ = [WHOLE["head"] > .5] + [WHOLE["hand"] & ((WHOLE["x"][:, 0] > 0) == a) for a in (True, False)] + [WHOLE["x"][:, 2] > .15]; TEACH.close = [X(np.random.default_rng(0).choice(np.flatnonzero(a), 400)).long() for a in f_]
 for it in range(1, steps + 1):
     p = it / steps
+    if TEACH is not None and (it % 500 == 0 or it == 200): TEACH.learn()
     if o["brush"] and it == int(o["brush"] * steps):
         G = by_brush()
         if G is not None:
@@ -292,7 +358,8 @@ for it in range(1, steps + 1):
             if G["name"] == "means": G["lr"] = 1.6e-4 * s * .01 ** p
     y, pm, u = truth(q, sc); teach = u if paints(q) or ALONE else u * (F.max_pool2d((pm > .3).float()[None, None], 9, 1, 4)[0, 0])
     if q in GRIP: teach = teach * (1 + o["grip"] * F.interpolate(GRIP[q].to(dev)[None, None], size=teach.shape, mode="bilinear")[0, 0])
-    a = placed(q, who=WHO); rgb, al, _ = shoot(a, V["K"][q], sc); rgb = over(rgb, al, y); e = (rgb - y).abs().mean(-1); loss = .8 * (e * teach).mean() + .2 * ((1 - ssim(rgb, y)) * teach).mean() + .02 * ((1 - al) * u).mean() * (paints(q) and not ALONE)
+    a = placed(q, who=WHO); rgb, al, _ = shoot(a, V["K"][q], sc); rgb = over(rgb, al, y); paint = torch.where((pm > .5)[..., None], rgb, rgb.detach()) if HELD is not None else rgb  # beside the person there is only wall to learn a colour from
+    e = (paint - y).abs().mean(-1); loss = .8 * (e * teach).mean() + .2 * ((1 - ssim(paint, y)) * teach).mean() + .02 * ((1 - al) * u).mean() * (paints(q) and not ALONE)
     if it % 2 == 0:
         inv = (1 / a[0][:, 2:3].clamp_min(.08)).clamp(0, 8) / 4; r2 = shoot(a, V["K"][q], .5, sh=((torch.cat([a[5][:, None], inv, inv ** 2], 1) - .5) / C0)[:, None])[0]; h2 = r2.shape[:2]
         m2 = F.interpolate(pm[None, None], size=h2, mode="area")[0, 0]; u2 = F.interpolate(u[None, None], size=h2, mode="nearest")[0, 0]
@@ -314,6 +381,7 @@ for it in range(1, steps + 1):
     may = MAY[:nP]; mid_ = (Pe["seg"][:nP] * may).sum(1, keepdim=True) / may.sum(1, keepdim=True).clamp_min(1)
     loss = loss + .004 * ((Pe["seg"][:nP] - mid_) * may).abs().mean() + .002 * mid_.pow(2).mean()  # the same person all along, unless the pictures say otherwise
     if it % 10 == 0: loss = loss + .01 * (lr_[train].mean(0).pow(2).mean() + lp_[train].mean(0).pow(2).mean())
+    if TEACH is not None and it % 2: loss = loss + o["side"] * TEACH.loss(i)
     loss.backward(); f = 1 - .85 * p
     cam_.grad[main] = 0
     own.step(dict(dq=[q], dc=[q], lr=[q], lp=[q]), f if p > .05 else 0.); path.step(i, f, 8 * max(0., 1 - p / .5) ** 1.5 + .01); oN.step(); oN.zero_grad()
@@ -323,9 +391,10 @@ for it in range(1, steps + 1):
     oP.step(); oR.zero_grad(set_to_none=True); oP.zero_grad(set_to_none=True)
     with torch.no_grad():
         if not DONE: Rm["log_scales"].clamp_(max=math.log(.08))
-        Pe["log_scales"].clamp_(max=math.log(.014 - .002 * min(1., p / .3)))
+        Pe["log_scales"].clamp_(max=math.log(LARGE - .002 * min(1., p / .3)))
         z = Pe["log_scales"]; z.copy_(torch.minimum(z, z.sort(1).values[:, 1:2] + math.log(1.8)))  # no needles: along the line of sight no picture would show them
-    if p < .8:
+    if HELD is not None: HELD()
+    if p < .8 and HELD is None:
         if not DONE and not ALONE: mcmc.add_noise(Rm, 1.6e-4 * SPAN[0] * .01 ** p, weight=2e3, active=nR)
         mcmc.add_noise(Pe, 1.6e-4 * SPAN[1] * .01 ** p, weight=2e3, active=nP)
         if it % 100 == 0:
@@ -352,7 +421,7 @@ for q in train[::3]:
     with torch.no_grad(): a = placed(q, who=WHO)
     c = a[4].detach().clone().requires_grad_(True); shoot(a, V["K"][q], .5, sh=c)[0].sum().backward(); shown += c.grad[-nP:].abs().sum((1, 2)) / (3 * C0)
 Pe["shown"] = shown / len(train[::3])
-torch.save(dict(R={k: v[:nR].detach().cpu() for k, v in Rm.items()}, P={k: v[:nP].detach().cpu() for k, v in Pe.items()}, node=node.cpu(), nq=nq.detach().cpu(), nx=nx.detach().cpu(), rad=rad.detach().cpu(), hold=hold.cpu(), dq=dq.detach().cpu(), dc=dc.detach().cpu(), lr=lr_.detach().cpu(), lp=lp_.detach().cpu(), opt=o, ref=ref, cam=cam_.detach().cpu(), hold_of=hold_of, main=main), out + "/duo.pt")
+torch.save(dict(R={k: v[:nR].detach().cpu() for k, v in Rm.items()}, P={k: v[:nP].detach().cpu() for k, v in Pe.items()}, node=node.cpu(), nq=nq.detach().cpu(), nx=nx.detach().cpu(), rad=rad.detach().cpu(), hold=hold.cpu(), dq=dq.detach().cpu(), dc=dc.detach().cpu(), lr=lr_.detach().cpu(), lp=lp_.detach().cpu(), opt=o, whole=WHOLE is not None, ref=ref, cam=cam_.detach().cpu(), hold_of=hold_of, main=main), out + "/duo.pt")
 # ---- pictures kept out: only the camera and the light are found again; the person stands where the neighbouring instants put them
 psnr = lambda e, m: -10 * math.log10(max(1e-9, float((e * m).sum() / m.sum().clamp_min(1)))); rows, sheet, cover, unscored = {}, [], [], []; names = {0: "f direct", 1: "f mirror", 2: "b direct", 3: "b mirror"}
 for q in sorted(test, key=lambda q: (kind[q], q)):

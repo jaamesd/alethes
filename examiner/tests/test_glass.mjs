@@ -53,6 +53,7 @@ check(JSON.stringify(inGlass([0.5, 2, 0.1, 0, 2, 1, 0.5, 1, 1, 0.5, 0.4, 0.3, 0.
   const near = (u, v, e = 0.05) => Math.abs(u - v) < e, q = reach(wide, at).yaw, still = reach(s, at).yaw;
   check(near(q[0], -0.95) && near(q[1], 0.95), "one may turn a little further than the phone went");
   check(near(still[0], -still[1], 1e-6) && still[1] > 0.42 && still[1] < 0.6, "and always to where the scene is first seen from, on both sides");
+  check(reach({ ...wide, whole: true }, at).yaw[1] > 100, "a whole person can be walked round");
   const shy = reach({ ...wide, person_seen: wide.cc.map((c) => (Math.abs(c[0]) < 1 ? 1 : 0)) }, at).yaw;
   check(shy[1] < 0.65, "where the phone went without seeing the person does not count");
 }

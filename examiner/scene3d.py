@@ -783,7 +783,9 @@ BESIDE = {"scene/codes.py": ("scene/film.py", "scene/tie.py"), "scene/depth.py":
 # Both cameras as one rig, the mirror as more cameras: better wherever it works, and nothing in it assumes a head. The
 # mouth and eyes come out better in fit.py, so join.py puts that head on this body. Without the rig, or below WORTH_SHOWING, all of it is fit.py's.
 HELD = os.environ.get("ALETHES_HELD_ROOM", "1") != "0"  # the room by room.py; 0 leaves it to fit.py, as before
-RIG = [(".venv-scene", "scene/views.py"), *[(".venv-scene", "scene/room.py")] * HELD, (".venv-scene", "scene/stand.py"), (".venv-body", "scene/bodies.py"), (".venv-pose", "scene/hands.py"), (".venv-scene", "scene/bodyfit.py"), (".venv-scene", "scene/lay.py"), (".venv-scene", "scene/net.py"), (".venv-scene", "scene/netexport.py")]
+# a whole person learned from many people, fitted to this one: the start of the body, and what no picture shows of it. Without it the unseen is filled in from beside it
+LEARNED = [(".venv-scene", "scene/pick.py"), (".venv-person", "scene/person.py"), (".venv-scene", "scene/drawface.py"), (".venv-vitals", "scene/facemarks.py"), (".venv-scene", "scene/dress.py")]
+RIG = [(".venv-scene", "scene/views.py"), *[(".venv-scene", "scene/room.py")] * HELD, (".venv-scene", "scene/stand.py"), (".venv-body", "scene/bodies.py"), (".venv-pose", "scene/hands.py"), (".venv-scene", "scene/bodyfit.py"), (".venv-scene", "scene/lay.py"), *LEARNED, (".venv-scene", "scene/net.py"), (".venv-scene", "scene/netexport.py")]
 EXTRA = ("scene/bodies.py", "scene/bodyfit.py", "scene/lay.py")  # without the skeleton the body goes as one piece from the shoulders down
 COVER = 0.7  # how much of the person must be drawn: in the dark an empty picture is nearly right
 BETTER = {"scene/hands.py": "the body model's own hands are used", "scene/room.py": "fit.py makes the room as well"}  # each only makes the pictures say more
@@ -835,10 +837,11 @@ def step(w, venv, program, *more, after=()):
 
 def rig(w, roomed=None):
     """Whether the programs in RIG made a body worth showing. `roomed` is told when the room is made, or will not be"""
-    skip, hands = False, None
+    skip, plain, hands = False, False, None
     with ThreadPoolExecutor(1) as pool:
         for venv, program in RIG:
-            if skip and program in EXTRA:
+            learned = (venv, program) in LEARNED
+            if skip and program in EXTRA or learned and (skip or plain):
                 continue
             try:
                 if program == "scene/bodies.py":  # both only look at the pictures
@@ -850,6 +853,12 @@ def rig(w, roomed=None):
             except (SystemExit, OSError) as e:
                 if isinstance(e, InterruptedError):
                     raise
+                if learned:
+                    log(f"{program} failed, the body is made from the pictures alone: {e}")
+                    plain = True
+                    if os.path.exists(os.path.join(w, "views", "dressed.npz")):
+                        os.remove(os.path.join(w, "views", "dressed.npz"))
+                    continue
                 if program in BETTER:
                     log(f"{program} failed, {BETTER[program]}: {e}")
                     continue

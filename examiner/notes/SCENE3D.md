@@ -37,8 +37,13 @@ The phone has a camera on each side, so in front of a mirror nearly every instan
    outvoted, and every joint of its fingers keeps one place on the phone. **`lay`** draws that body into every picture: below the
    neck the depth is the skeleton's (the learned one was 8.6 cm off there, median, in R3), and only skin that two pictures show is kept. The model says how the
    body bends, never what it looks like. Without `.venv-body` the body goes as one piece from the shoulders down.
+   **A whole person to start from** (`pick`, `person`, `drawface`, `facemarks`, `dress`). `pick` chooses up to 15 pictures by itself: sharp, unlike each other, with everything but the person cut away, and the head
+   too where the phone hides much of it. LHM++ (Alibaba, code Apache-2.0, weights non-commercial) makes a whole person from them. `dress` lays that person on the skeleton at rest, limb by limb and finger by finger, and turns, sizes and draws its
+   head to the 468 face marks measured in the film. **What no picture shows, the back and the far sides mostly, is then this model's guess**, no longer a flat fill. Nothing is made up below the lowest skin that was filmed, nor below the hips. Where
+   the chest was filmed bare the trunk is left as filmed. A face the examination found flat gets none of this. If a step fails, or without `.venv-person`, the body is made from the pictures alone, as before.
 4. **`net`** fits the person as Gaussians carried by 1700 nodes, 400 of them on the face and 400 on the hands, each with its own path and held to its neighbours, drawn with metal-gauss
-   (MIT). They start where the skeleton takes them. Hands count five times in the pictures
+   (MIT). They start where the skeleton takes them, or as the whole person above, whose pieces may then move 4 mm (6 on the head) and take on a little other colour; from random sides a copy of that person
+   as it came holds what the cameras never see. Hands count five times in the pictures
    (`hands_in`): one is a hundredth of a picture, and at the weight of its size its fingers run together. The cameras' colours are matched on places both filmed, a common colour counting less for each place than a rare one. The phone lights the person as a lamp in their hand
    would, by slant and distance. Only the person is fitted, before the pictures as they are: a room of its own hung loose in all five recordings.
    A hand that no picture of a way of holding shows is not drawn in it (`hands_shown`). The one followed on the phone always counts as seen: most of its fingertips are behind the phone and never score. What is hidden may not
@@ -279,9 +284,19 @@ upright faces, walls laid in turns, reflected brightness and the screen's measur
 The chest and arms are seen almost only in the glass. They are made of fewer and larger pieces, and the filter for loose specks links pieces as far as they are large;
 with a fixed 2 cm it threw the whole shirt away.
 
+### Setting up the whole person
+
+Optional; 10 GB of disk and about 11 GB of memory while it runs, half a minute for a recording. The parts of LHM++ written for Nvidia cards have stand-ins in `scene/lhm`, so it runs on Apple's GPU or the CPU.
+
+1. Clone <https://github.com/aigc3d/LHM-plusplus> at `906b5d9` to `third_party/LHM-plusplus`.
+2. Into its `pretrained_models`: the files of `3DAIGC/LHMPP-Prior` from Hugging Face, and in `Damo_XR_Lab/LHMPP-700M-PixelShuffle` the `config.json` and `model.safetensors` of the model of that name from ModelScope.
+   The body models among them (SMPL-X, FLAME) have their own non-commercial licences.
+3. `uv venv --python 3.12 examiner/.venv-person`, then into it `torch torchvision numpy==1.26.4 transformers==4.46.3 diffusers==0.32.0 accelerate safetensors timm einops omegaconf jaxtyping kornia loguru lpips plyfile roma scikit-image scipy
+   smplx trimesh addict opencv-python-headless imageio imageio-ffmpeg`, and PyTorch3D built from source at `3556b4c`.
+
 ## Limits
 
-- **Little more than what was filmed.** The back of the head is a guess, in the colours beside it. A recording that only ever saw the face from the front has
+- **What was not filmed is a guess**: with the whole person, a model's idea of such a person; without it, a fill in the colours beside it. A recording that only ever saw the face from the front has
   streaks and gaps on the cheeks and hair from about 45 degrees on.
   With a person in the scene the viewer turns only 20 degrees past where the phone, or its place in the glass, saw them from
   (`reach` in `viewer/scene.js`), and from about 11 degrees below to 34 above.

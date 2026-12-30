@@ -822,7 +822,7 @@ if len(mt) and have:
     print("mirror-side tracks", len(o), "that fit", fit_.sum(), "on or before the mirror plane", di.sum(), "behind it (reflections)", mi.sum())
     print(
         "  heights before the plane, cm",
-        np.round(np.percentile(h_[fit_], [2, 10, 25, 50, 75, 90, 98]), 1),
+        np.round(np.percentile(h_[fit_], [2, 10, 25, 50, 75, 90, 98]), 1) if fit_.any() else "none",  # a phone held still sees none of them from two sides
         "direct ones by camera",
         np.bincount(o[di, 6].astype(int), minlength=2),
     )

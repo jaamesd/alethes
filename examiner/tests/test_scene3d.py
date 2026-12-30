@@ -199,6 +199,15 @@ with tempfile.TemporaryDirectory() as d:
 with tempfile.TemporaryDirectory() as d:
     ran, got = job(d, rig=True, breaks=("scene/bodies.py",))
     expect("without the body model the rig goes on without a skeleton", "scene/lay.py" not in [r[0] for r in ran] and got.get("by") == "both")
+LEARNED = [p for _, p in S.LEARNED]
+for broken in LEARNED:
+    with tempfile.TemporaryDirectory() as d:
+        ran, got = job(d, rig=True, breaks=(broken,))
+        names = [r[0] for r in ran]
+        expect(f"without {os.path.basename(broken)} there is no whole person, and the body comes from the pictures", got.get("by") == "both" and "scene/net.py" in names and not any(p in names for p in LEARNED[LEARNED.index(broken) + 1 :]))
+with tempfile.TemporaryDirectory() as d:
+    ran, got = job(d, rig=True, breaks=("scene/lay.py",))
+    expect("nor without a skeleton to carry them", got.get("by") == "both" and not any(r[0] in LEARNED for r in ran))
 with tempfile.TemporaryDirectory() as d:
     ran, got = job(d, rig=True, breaks=("scene/hands.py", "scene/parts.py"))
     expect("without the hands or the parts the skeleton is still made", "scene/lay.py" in [r[0] for r in ran] and got.get("by") == "both")

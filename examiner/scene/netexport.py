@@ -194,7 +194,7 @@ def confirmed(x, wide):  # how often a place of the room is where a picture's de
     return on, front
 o_ = alpha(R); on, front = confirmed(R["means"], np.exp(R["log_scales"]).max(1)); real = (front < 2) | (front <= on); print("room pieces confirmed by two depths or more %.2f; left out as they hang far in front of what is there %.2f" % ((on >= 2).mean(), (~real).mean())); o_ = o_ * real; far = cKDTree(R["means"]).query(R["means"], k=17)[0][:, -1]; kr = (o_ * np.clip((.25 - far) / .08, 0, 1) > .02) & (np.linalg.norm(fr, axis=1) > 0) & ~alone(R["means"], o_, .15, .03); R = {k: v[kr] for k, v in R.items()}; fr = fr[kr]
 skin_, face_ = tone(P, "lp"), None
-if os.path.exists(src + "/skin.npz") and float(o.get("hue", 1)):  # below the neck the hue is what the well-lit pictures had about there; how bright stays as fitted
+if os.path.exists(src + "/skin.npz") and not q.get("whole") and float(o.get("hue", 1)):  # below the neck the hue is what the well-lit pictures had about there; how bright stays as fitted
     from lay import HEAD
     from skin import Body
     B_ = Body(src + "/body.npz"); K_ = np.load(src + "/skin.npz"); on_ = B_.share(B_.tree, P["means"])[0][:, [a.startswith(HEAD) for a in B_.names]].sum(1) < .5; A_ = q["cam"].numpy(); lit_ = lambda c: c @ A_[q["main"]][:, :3].T + A_[q["main"]][:, 3]
@@ -226,7 +226,7 @@ def bare_arms(face, usual=.75, most=2.2):
             on = bare & (a > .3) & (sh[:, [q.startswith(part) and q.endswith(side) for q in B_.names]].sum(1) > .5)
             if on.sum() > 40: up[on] = np.clip(usual * face.mean() / np.median(b[on]), 1, most); print("bare skin", part[0] + side, int(on.sum()), "as bright as the face %.2f, from the side by %.2f" % (np.median(b[on]) / face.mean(), up[on][0]))
     whole = np.bincount(hold[:, 0], a, len(node)); return np.where(whole > 0, np.bincount(hold[:, 0], a * up, len(node)) / whole.clip(1e-9), 1)
-if "shown" in P and float(o.get("unseen", 1)):  # a piece under the skin, or behind a limb, has whatever colour it fell to: it takes that of the seen ones next to it
+if "shown" in P and not q.get("whole") and float(o.get("unseen", 1)):  # a piece under the skin, or behind a limb, has whatever colour it fell to: it takes that of the seen ones next to it
     size_ = np.sort(np.exp(P["log_scales"]), 1)[:, 1:].prod(1) * 1e6; see = P["shown"] / (np.maximum(size_, .3) * alpha(P)); J = np.flatnonzero(see > .1); least = float(o.get("least", .08))  # pixels a picture for each square millimetre: about a third where a piece is in full view
     if len(J) >= 1000:
         d_, k_ = cKDTree(P["means"][J]).query(P["means"], 24, workers=-1); near = np.exp(-.5 * (d_ / np.maximum(.004, d_[:, 5:6])) ** 2) * np.sqrt(P["shown"][J][k_]) + 1e-9
@@ -245,7 +245,7 @@ if os.path.exists(out + "/glass.json"):
     g_ = json.load(open(out + "/glass.json")); s["wall"] = {k: (np.array(v) / f0).round(5).tolist() for k, v in g_.items()}; s["joint"] = True; s.pop("glass", None)
 sc = json.load(open(duo + "/score.json")); worst = lambda who: min([v[0] for k, v in sc.items() if k.startswith(who) and v[2] >= 3] or [v[0] for k, v in sc.items() if k.startswith(who)] or [0])
 every = lambda who: float(np.average([v[0] for k, v in sc.items() if k.startswith(who)] or [0], weights=[v[2] for k, v in sc.items() if k.startswith(who)] or [1]))
-s.update(held_out_db={k: round(every(k), 3) for k in ("person", "room") if any(a.startswith(k) for a in sc)}, cover=sc.get("cover", [1.])[0], worst_db=round(min(worst(k) for k in ("person", "room") if any(a.startswith(k) for a in sc)), 3), loose_room=round(float((~real).mean()), 3), room=pr, person=pp, shapes=2, scores=sc, light_room=np.zeros((len(t), 6)).tolist(), light_person=np.round(np.c_[lp - 1, np.zeros((len(t), 3))], 4).tolist(),
+s.update(whole=bool(q.get("whole")), held_out_db={k: round(every(k), 3) for k in ("person", "room") if any(a.startswith(k) for a in sc)}, cover=sc.get("cover", [1.])[0], worst_db=round(min(worst(k) for k in ("person", "room") if any(a.startswith(k) for a in sc)), 3), loose_room=round(float((~real).mean()), 3), room=pr, person=pp, shapes=2, scores=sc, light_room=np.zeros((len(t), 6)).tolist(), light_person=np.round(np.c_[lp - 1, np.zeros((len(t), 3))], 4).tolist(),
     nodes=dict(count=len(node), **({} if fill.max() < 1.02 else dict(fill=np.round(fill, 2).tolist())), rest=np.round(node / f0, 5).ravel().tolist(), reach=np.round(rad / f0, 5).tolist(), times=np.round(T_, 4).tolist(), hold=group[np.asarray(q["hold_of"])].tolist(), low=lo.tolist(), high=hi.tolist()))
 json.dump(s, open(out + "/scene.json", "w")); open(out + "/scene.bin", "wb").write(br + bp + pad + net)
 print("room", pr["count"], "person", pp["count"], "MB", round((len(br) + len(bp) + len(net)) / 1e6, 1))

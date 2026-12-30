@@ -53,6 +53,16 @@ def film(finger):
 found, truth = on_lens(film(True)), tip[..., 0] > 0.5
 expect("a fingertip on the lens is found, nearly all of it and little else", found is not None and (found & truth).sum() > 0.97 * truth.sum() and (found & (tip[..., 0] < 0.02)).mean() < 0.03)
 expect("a plain ceiling is not taken for one", on_lens(film(False)) is None)
+
+
+def shirt():
+    """The same room, and before it a plain shirt that keeps its place in the picture, its edge as sharp as the lens draws it"""
+    on = cv2.GaussianBlur((np.hypot(u - 170, v - 690) < 230).astype(np.float32), (0, 0), 1)[..., None]
+    for x, k in zip(film(False), range(60)):
+        yield (x * (1 - on) + on * np.array([70, 90, 85]) * (0.9 + 0.1 * np.sin(k)) * (1 - 0.0008 * (v - 460))[..., None]).clip(0, 255).astype(np.uint8)
+
+
+expect("nor a plain shirt with a sharp edge", on_lens(shirt()) is None)
 free = filmed(1, (180, 320), (360, 640), cover=truth)
 expect("what is covered was not filmed", (free == ~truth).all())
 half = filmed(2, (180, 320), (360, 640), cover=truth)
