@@ -8,7 +8,8 @@ pub(crate) const MAGIC: &[u8; 8] = b"boreal\x02\n";
 
 const TICK: u8 = 1;
 const LEAF: u8 = 2;
-const ENTRY: u8 = 3;
+// 3 was an entry from when notaries were sent whole blocks; a journal holds minutes, so none are left
+const ENTRY: u8 = 4;
 // far more than a notary has beacon sources and peers; it bounds what one record can take up
 pub(crate) const MAX_LINKS: usize = 100;
 pub(crate) const MAX_RECORD: u64 = 1 + 8 + 32 + 2 + 33 * MAX_LINKS as u64 + 64;
@@ -64,9 +65,9 @@ pub(crate) fn kept(a: &Accepted) -> Vec<u8> {
 }
 
 fn fields(a: &Accepted) -> Vec<u8> {
-    let mut out = vec![ENTRY, a.kind];
+    let mut out = vec![ENTRY];
     out.extend(a.seq.to_be_bytes());
-    for tag in [&a.author, &a.session, &a.entry] {
+    for tag in [&a.author, &a.entry] {
         out.extend(tag);
     }
     out.extend(a.seen.time_ms.to_be_bytes());
@@ -116,9 +117,8 @@ fn whole(r: &mut impl Read) -> std::io::Result<(Record, u64)> {
         }
         LEAF => (Record::Leaf(Hash32(take(r)?)), 33),
         ENTRY => {
-            let [kind] = take::<1>(r)?;
             let seq = u64::from_be_bytes(take(r)?);
-            let (author, session, entry): (Tag, Tag, Tag) = (take(r)?, take(r)?, take(r)?);
+            let (author, entry): (Tag, Tag) = (take(r)?, take(r)?);
             let time_ms = u64::from_be_bytes(take(r)?);
             let seen = Seen {
                 seq: u64::from_be_bytes(take(r)?),
@@ -126,16 +126,14 @@ fn whole(r: &mut impl Read) -> std::io::Result<(Record, u64)> {
                 time_ms,
             };
             let a = Accepted {
-                kind,
                 seq,
                 author,
-                session,
                 entry,
                 seen,
                 log_end: u64::from_be_bytes(take(r)?),
                 sum: take(r)?,
             };
-            (Record::Entry(a), 1 + 1 + 8 + 48 + 16 + 32 + 8 + 8)
+            (Record::Entry(a), 1 + 8 + 32 + 16 + 32 + 8 + 8)
         }
         _ => return Err(bad("an unknown record")),
     })

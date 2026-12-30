@@ -52,8 +52,20 @@ def block_id(block):
     return hashlib.sha256(b"boreal/2/block\x00" + enc).hexdigest()
 
 
+def told(author, seq, hash_):
+    """What a receipt names in a session of version 3 or later: the notary was sent a block's number and hash only."""
+    return hashlib.sha256(b"boreal/3/entry\x00" + bytes.fromhex(author) + struct.pack(">Q", seq) + bytes.fromhex(hash_)).hexdigest()
+
+
 def index(manifest):
-    return {block_id(b["block"]): b["block"] for b in manifest["blocks"]}
+    """Every block by its id. A receipt's entry link leads to the block it is for, whichever way the notary was told of it."""
+    blocks = {block_id(b["block"]): b["block"] for b in manifest["blocks"]}
+    meant = {told(b["author"], b["seq"], i): i for i, b in blocks.items() if b["kind"] in ("open", "commit", "close")}
+    for i, b in blocks.items():
+        if b["kind"] == "receipt":
+            links = [{**l, "id": meant.get(l["id"], l["id"])} if l["rel"] == "entry" else l for l in b["links"]]
+            blocks[i] = {**b, "links": links}
+    return blocks
 
 
 def common(manifest, report, blocks=None):

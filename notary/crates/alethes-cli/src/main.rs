@@ -158,6 +158,7 @@ fn received(m: &Manifest, what: Option<&str>) -> Result<()> {
         .collect();
     entries.sort_by_key(|s| s.block.seq);
     let mut found = false;
+    let version = evidence::session_version(entries.iter().map(|s| &s.block));
     for s in entries {
         let id = s.id();
         let files: Vec<&Link> = s.block.raw_links().filter(|l| wanted(&l.id)).collect();
@@ -169,7 +170,10 @@ fn received(m: &Manifest, what: Option<&str>) -> Result<()> {
         for l in files {
             println!("  holds {}  {}", l.id, named(&l.id));
         }
-        for r in receipts.iter().filter(|r| r.link(rel::ENTRY) == Some(id)) {
+        for r in receipts
+            .iter()
+            .filter(|r| r.link(rel::ENTRY) == Some(s.block.told(version)))
+        {
             println!("  received by {}  at {}", r.author, r.time_ms);
         }
     }

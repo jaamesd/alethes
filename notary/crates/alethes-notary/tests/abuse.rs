@@ -32,8 +32,8 @@ async fn get(url: String) -> (u16, String) {
     (r.status().as_u16(), r.text().await.unwrap())
 }
 
-// a session whose every free field spells out `text`
-fn smuggle(tick: Hash32, text: &str, commits: u64) -> Vec<Signed> {
+// a session whose every hash spells out `text`
+fn smuggle(text: &str, commits: u64) -> Vec<Entry> {
     let key = Keypair::generate();
     let word = |n: u64| {
         let mut w = [b'.'; 32];
@@ -41,31 +41,9 @@ fn smuggle(tick: Hash32, text: &str, commits: u64) -> Vec<Signed> {
         w[..said.len()].copy_from_slice(said.as_bytes());
         Hash32(w)
     };
-    let data = OpenData {
-        version: VERSION,
-        mode: MODE_DIRECT,
-        emitters: EMIT_SCREEN,
-        slot_ms: 33,
-        segment_ms: 33,
-        nonce: word(0),
-        device: text.into(),
-    };
-    let open = Block::open(key.public(), now_ms(), &[tick], &data);
-    let mut out = vec![Signed::sign(open, &key)];
-    let sid = out[0].id();
-    for seq in 1..=commits {
-        let raw = [Link::raw(rel::VIDEO, word(seq), 4)];
-        let prev = out.last().unwrap().id();
-        let slots = [word(seq + 1000)];
-        let b = Block::commit(key.public(), seq, now_ms(), prev, sid, &slots, &raw, 1);
-        out.push(Signed::sign(b, &key));
-    }
-    out
-}
-
-async fn first_tick(n: &Handle) -> Hash32 {
-    let (_, head) = get(format!("{}/v2/head", n.url())).await;
-    serde_json::from_str::<Signed>(&head).unwrap().id()
+    (0..=commits)
+        .map(|seq| Entry::sign(&key, seq, word(seq)))
+        .collect()
 }
 
 type Socket =
@@ -96,7 +74,7 @@ async fn nothing_a_sender_chose_is_kept_or_published() {
     let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
         .join(format!("abuse-{}", Hash32(rand::random()).short()));
     let n = notary(Some(dir.clone()), 1000).await;
-    let blocks = smuggle(first_tick(&n).await, "contraband", 20);
+    let blocks = smuggle("contraband", 20);
     let mut socket = live(&n).await;
     for b in &blocks {
         let line = serde_json::to_string(b).unwrap();
@@ -130,8 +108,8 @@ async fn nothing_a_sender_chose_is_kept_or_published() {
     }
     let mut chosen = vec![b"contraband".to_vec()];
     for b in &blocks {
-        chosen.extend([b.id().0.to_vec(), b.block.author.0.to_vec()]);
-        chosen.push(b.sig.unwrap().0.to_vec());
+        chosen.extend([b.id().0, b.author.0, b.hash.0].map(|w| w.to_vec()));
+        chosen.push(b.sig.0.to_vec());
     }
     for raw in chosen {
         for c in [hex::encode(&raw).into_bytes(), raw] {
@@ -156,7 +134,7 @@ async fn nothing_a_sender_chose_is_kept_or_published() {
 async fn a_flood_of_blocks_is_slowed_and_nobody_else_notices() {
     let n = notary(None, 100).await;
     // 4 seconds' worth at once, less the open, then 100 a second
-    let blocks = smuggle(first_tick(&n).await, "flood", 600);
+    let blocks = smuggle("flood", 600);
     let (mut sink, mut stream) = live(&n).await.split();
     let began = Instant::now();
     let count = blocks.len();
@@ -232,9 +210,9 @@ async fn a_flood_of_requests_is_slowed_and_told_to_come_back() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_notary_that_stops_takes_nothing_more_over_plain_http() {
     let n = notary(None, 1000).await;
-    let blocks = smuggle(first_tick(&n).await, "late", 1);
+    let blocks = smuggle("late", 1);
     let c = reqwest::Client::new();
-    let send = |b: Signed| c.post(format!("{}/v2/entry", n.url())).json(&b).send();
+    let send = |b: Entry| c.post(format!("{}/v2/entry", n.url())).json(&b).send();
     assert_eq!(send(blocks[0].clone()).await.unwrap().status(), 200);
     n.shutdown().await;
     assert_eq!(send(blocks[1].clone()).await.unwrap().status(), 503);
@@ -243,12 +221,12 @@ async fn a_notary_that_stops_takes_nothing_more_over_plain_http() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_known_block_with_a_bad_signature_gets_no_receipt() {
     let n = notary(None, 1000).await;
-    let open = smuggle(first_tick(&n).await, "copy", 0).remove(0);
+    let open = smuggle("copy", 0).remove(0);
     let c = reqwest::Client::new();
-    let send = |b: Signed| c.post(format!("{}/v2/entry", n.url())).json(&b).send();
+    let send = |b: Entry| c.post(format!("{}/v2/entry", n.url())).json(&b).send();
     assert_eq!(send(open.clone()).await.unwrap().status(), 200);
     let mut copy = open.clone();
-    copy.sig.as_mut().unwrap().0[7] ^= 1;
+    copy.sig.0[7] ^= 1;
     assert_eq!(send(copy).await.unwrap().status(), 400);
     assert_eq!(send(open).await.unwrap().status(), 200);
 }
@@ -270,7 +248,7 @@ async fn notary_with(limits: Limits, data_dir: Option<PathBuf>) -> Handle {
     spawn(config).await.unwrap()
 }
 
-async fn post(c: &reqwest::Client, n: &Handle, b: &Signed) -> (u16, String) {
+async fn post(c: &reqwest::Client, n: &Handle, b: &Entry) -> (u16, String) {
     let sent = c.post(format!("{}/v2/entry", n.url()));
     let r = sent.json(b).send().await.unwrap();
     (r.status().as_u16(), r.text().await.unwrap())
@@ -312,7 +290,7 @@ async fn a_notary_without_room_takes_nothing_new_and_still_answers() {
     };
     let c = reqwest::Client::new();
     let n = notary_with(limits, Some(dir.clone())).await;
-    let blocks = smuggle(first_tick(&n).await, "full", 1);
+    let blocks = smuggle("full", 1);
     let (status, why) = post(&c, &n, &blocks[0]).await;
     assert_eq!(status, 503, "{why}");
     assert!(why.contains("no room"), "{why}");
@@ -337,7 +315,7 @@ async fn who_used_up_its_share_of_the_log_is_turned_away_and_may_still_read() {
     };
     let c = reqwest::Client::new();
     let n = notary_with(limits, None).await;
-    let blocks = smuggle(first_tick(&n).await, "a lot", 400);
+    let blocks = smuggle("a lot", 400);
     let mut taken = 0;
     let mut why = String::new();
     for b in &blocks {
@@ -355,7 +333,7 @@ async fn who_used_up_its_share_of_the_log_is_turned_away_and_may_still_read() {
     // what it already has a receipt for is still answered
     assert_eq!(post(&c, &n, &blocks[taken - 1]).await.0, 200);
     assert!(refused_live(&n).await);
-    let other = smuggle(first_tick(&n).await, "again", 0);
+    let other = smuggle("again", 0);
     assert_eq!(post(&c, &n, &other[0]).await.0, 503);
     assert_eq!(get(format!("{}/v2/leaves", n.url())).await.0, 200);
 }

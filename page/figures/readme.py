@@ -66,84 +66,79 @@ def write(name, w, h, body, title, cls="s"):
     return len(svg)
 
 # ---- the notary -----------------------------------------------------------------------------------
-# one hash followed through all four drawings: 56f5 is sent, salted into 5e1b, and lies under the root b6e4 of tick 42
-T41, T42, T43, SENT, REC = "9c41", "d27a", "18ef", "56f5", "5e1b"
-LEAVES = ("c05d", REC, "77a2"); ROOT = "b6e4"; CLOCK = "12:00:07.31"
-def signed(x, y, h, small=False): return value(x, y, h, "signed", small=small)
-def hashed(x, y, h, small=False): return value(x, y, h, small=small)
-V = vw("0000") / 2                                                          # half a block with four digits, and a small one
-S = vw("0000", True) / 2
-def flow(starts, x, y):
-    """smooth curves from the starts that run together into one arrow to x, y"""
-    m = x - 24; return "".join(f'<g class="a-line"><path d="M{f(a)} {f(b)}C{f((a+m)/2+6)} {f(b)} {f((a+m)/2-6)} {f(y)} {f(m)} {f(y)}"/></g>' for a, b in starts) + arrow([(m - 1, y), (x, y)])
+# Three drawings with one example: tick 32 is time zero, the hash 56f5 gets its receipt at 48 ms, and tick 42 holds it.
+# Drawn without the kit, since they show relations and not the page's objects. The accent always follows the example.
+TONES = dict(light=dict(paper="#ffffff", ink="#172637", soft="#465766", accent="#006b68", tint="#e1f3f1", rule="#82929e"),
+             dark=dict(paper="#0d1117", ink="#f5f1e8", soft="#c3ced4", accent="#65e1ce", tint="#133c3c", rule="#71828e"))
+NUMBER, HASH, SALT, RECEIPT, ROOT = "18", "56f5", "a9e2", "5e1b", "b6e4"
+NEIGHBORS = ("c05d", "77a2"); PATTERN_TICK, TICK_MS, RECEIPT_MS = 32, 5, 48
+HELD = PATTERN_TICK + -(-RECEIPT_MS // TICK_MS)                             # the first tick after the receipt
+def t(x, y, s, size=16, tone="ink", bold=False, anchor="start"):
+    return f'<text x="{f(x)}" y="{f(y)}" font-size="{size}" fill="{{{tone}}}"' + (' font-weight="700"' if bold else "") + (f' text-anchor="{anchor}"' if anchor != "start" else "") + f">{s}</text>"
+def lines(x, y, rows, anchor="start", tone="ink"): return "".join(t(x, y + 22 * i, r, tone=tone, anchor=anchor) for i, r in enumerate(rows))
+def stroke(d, tone="soft", w=2, fill="none"): return f'<path d="{d}" fill="{fill}" stroke="{{{tone}}}" stroke-width="{w}" stroke-linejoin="round"/>'
+def b(s, tone="accent"): return f'<tspan font-weight="700" fill="{{{tone}}}">{s}</tspan>'
+def plain(name, h, body, title, desc):
+    for mode, tones in TONES.items():
+        svg = f'<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{h}" viewBox="0 0 {W} {h}" role="img" aria-labelledby="t d" font-family="system-ui, -apple-system, \'Segoe UI\', sans-serif"><title id="t">{title}</title><desc id="d">{desc}</desc><rect width="{W}" height="{h}" fill="{{paper}}"/>{body}</svg>\n'
+        svg = re.sub(r"\{(\w+)\}", lambda m: tones[m[1]], svg); ET.fromstring(svg)
+        open(f"{H}/../../docs/img/{name}{'-dark' if mode == 'dark' else ''}.svg", "w").write(svg)
+    return len(svg)
 
-def notary_overview():
-    top, y = 62, 176; nx, nw = 262, 262; cx, cw = 606, W - 607; o = ""
-    # the one message
-    o += text(0, 40, "recorder", "name") + outline(1, top, 176, 150, "")
-    for q, n, g in ((top + 32, "hash", hashed(162 - S, top + 32, SENT, True)), (top + 76, "previous", hashed(162 - S, top + 76, "40db", True)), (top + 120, "number", text(162, top + 126, "18", "mono", "end"))): o += text(15, q + 6, n) + g
-    # what the notary makes of it
-    hx = nx + nw - 16 - V; o += text(nx, 40, "notary", "name") + outline(nx, top, nw, 230, "") + line([(178, top + 32), (nx + 18, top + 32)])
-    o += text(nx + 16, y - 22, "time") + text(nx + 16, y + 34, "salt") + noise(nx + 56, y + 28, "salt of the receipt", 40)
-    o += flow([(nx + 17, top + 32), (nx + 58, y - 28), (nx + 104, y + 28)], hx - V - 6, y) + hashed(hx, y, REC)
-    # the ticks
-    bh = 60; ys = (y - bh / 2 - 84, y - bh / 2, y - bh / 2 + 84); o += text(cx, 40, "public chain of ticks", "name")
-    for k, (q, n, leaves) in enumerate(zip(ys, (41, 42, 43), (("1d6b", "90fe"), LEAVES, ("e3a8",)))):
-        o += outline(cx, q, cw, bh, "") + text(cx + 14, q + bh / 2 + 6, f"tick {n}", "name") + "".join(hashed(cx + cw - 14 - S - (len(leaves) - 1 - i) * 60, q + bh / 2, h, True) for i, h in enumerate(leaves))
-        if k: o += arrow([(cx + 40, q - 1), (cx + 40, ys[k-1] + bh + 7)])
-    o += arrow([(hx + V + 1, y), (cx - 6, y)], True)
-    # and what goes back
-    r = 262; o += arrow([(hx, y + 21), (hx, r), (2 * V + 7, r)]) + signed(V, r, REC) + text(178, r - 10, "receipt", "", "end") + text(0, r + 44, "signed, with time and salt")
-    return 312, o, "The recorder sends one kind of message: a hash, the previous hash and a number, signed. The notary hashes it together with the time and a salt. Only that salted hash goes into the next tick of its public chain. The recorder gets it back as a signed receipt with the time and the salt."
-
-def notary_tick():
-    xs = (150, 262, 374); ya, yb = 82, 206; cx, cw = 500, 254; vx = cx + cw - 14; a, c = V, W - V - 1; root = 284; top = 74; o = ""
-    # arriving hashes, salted one by one
-    o += text(0, ya + 6, "hashes") + text(0, ya + 27, "arrive") + text(0, yb + 6, "salted")
-    for x, s, h in zip(xs, ("2b9e", SENT, "f417"), LEAVES):
-        o += hashed(x, ya, s) + noise(x + 14, ya + 48, "salt of " + h, 40) + arrow([(x, ya + 21), (x, yb - 25)]) + hashed(x, yb, h)
-    o += text(xs[0] - 12, ya + 61, "salt", "", "end")
-    o += "".join(line([(x, yb + 21), (x, root)]) + dot(x, root) for x in xs[1:]) + arrow([(xs[0], yb + 21), (xs[0], root), (cx - 6, root)], False) + text(xs[0] + 12, root + 27, "hashed together")
-    # what the tick holds
-    o += outline(cx, 14, cw, 304, "") + text(cx + 14, 44, "tick 42", "name")
-    for q, n, g in ((82, "tick 41", hashed(vx - S, 82, T41, True)), (132, "drand, NIST, …", runs(vx - 53, 132, 53, ["bits of drand 0", "bits of NIST beacon 0"])),
-                    (182, "other notaries’ ticks", hashed(vx - S, 182, "e784", True)), (232, "random value", noise(vx - 53, 232, "entropy of tick 42", 53)), (root, "salted hashes", hashed(vx - S, root, ROOT, True))):
-        o += text(cx + 14, q + 6, n) + g
-    o += text(c, 44, "tick 43", "name", "middle") + signed(c, 82, T43) + arrow([(c - V - 1, 82), (cx + cw + 7, 82)])
-    return 324, o, "What tick 42 holds: the hash of tick 41, public random values from drand, NIST and others, other notaries’ newest ticks, a random value of its own, and one hash over all salted hashes. Three hashes arrived since tick 41, and each was salted first. Tick 43 holds the hash of tick 42."
-
+def grid(x, y, c):
+    """the pattern of the example, with cells of c"""
+    rows = ("##..#.", ".#.###", "#.##..", ".##..#", "#..##."); o = f'<rect x="{f(x)}" y="{f(y)}" width="{f(6 * c)}" height="{f(5 * c)}" fill="{{tint}}"/>'
+    return o + f'<path fill="{{accent}}" d="' + "".join(f"M{f(x + i * c)} {f(y + j * c)}h{f(c)}v{f(c)}h-{f(c)}z" for j, r in enumerate(rows) for i, q in enumerate(r) if q == "#") + '"/>'
 def notary_window():
-    ya, yr, yb = 90, 228, 366; A, B = (150, 716), (182, 786); sx, hx = 286, 640; end = W; o = ""
-    def lane(y, a, off):
-        p, q = "", [(118, a[0] - V - 8), (a[0] + V + 8, a[1] - V - 8), (a[1] + V + 8, end)]
-        for u, v in q:
-            p += "" if v - u < 8 else arrow([(u, y), (v, y)], cls="soft") if v == end else line([(u, y), (v, y)], cls="soft")
-            p += "".join(line([(x, y - 6), (x, y + 6)], cls="soft") for x in range(off - 32, end - 8, 32) if u + 4 < x < v - 4)
-        return p
-    o += text(0, ya + 6, "notary A", "name") + text(0, yr + 6, "recorder", "name") + text(0, yb + 6, "notary B", "name") + lane(ya, A, A[0]) + lane(yb, B, B[0])
-    for y, X, t, r, s in ((ya, A, T41, REC, -1), (yb, B, "f35a", "3f19", 1)):
-        ly = y - 27 if s < 0 else y + 38; o += signed(X[0], y, t) + signed(X[1], y, r) + text(X[0], ly, "tick", "", "middle") + text(X[1], ly, "receipt", "", "middle")
-        b = y + s * 70; o += timebar_h(X[0], X[1], b, 14, -s) + text((X[0] + X[1]) / 2, b + (24 if s < 0 else -12), f"window {'A' if s < 0 else 'B'}", "name", "middle")
-    o += arrow([(A[0], ya + 23), (A[0], yr - 8), (sx - V - 6, yr - 8)]) + arrow([(B[0], yb - 23), (B[0], yr + 8), (sx - V - 6, yr + 8)]) + hashed(sx, yr, "3b90")
-    px, pw = 344, 84; o += arrow([(sx + V + 1, yr), (px - 5, yr)]) + pattern(px, yr - pw * SH / 2, pw, "3b90", False) + text(px + pw / 2, yr - 47, "pattern", "", "middle")
-    fx, fw = 466, 84; o += arrow([(px + pw + 4, yr), (fx - 9, yr)]) + frame(fx, yr - fw * SH / 2, fw, "3b90") + text(fx + fw / 2, yr - 47, "filmed", "", "middle")
-    o += arrow([(fx + fw + 8, yr), (hx - V - 6, yr)]) + hashed(hx, yr, SENT) + text(hx, yr - 29, "hash", "", "middle")
-    r = hx + V; o += arrow([(r + 1, yr - 8), (A[1], yr - 8), (A[1], ya + 23)]) + arrow([(r + 1, yr + 8), (B[1], yr + 8), (B[1], yb - 23)])
-    return yb + 80, o, "Time runs to the right. The newest ticks of notary A and notary B are hashed into a pattern, the pattern is shown and filmed, and the hash of the film goes to both notaries. Each answers with a receipt. The window of each notary runs from its tick to its receipt, on its own clock."
+    x0, per, base = 80, 15, 252; X = lambda ms: x0 + per * ms; x1 = X(RECEIPT_MS); mid = (x0 + x1) / 2; top = 82
+    o = t(24, 34, "When could this have been filmed?", 23, bold=True) + t(856, 33, f"one notary\u2019s clock, a tick every {TICK_MS} ms", tone="soft", anchor="end")
+    o += stroke(f"M{x0} {base}V{top}H{mid - 66}M{mid + 66} {top}H{x1}V{base}", "accent") + t(mid, top + 10, f"{RECEIPT_MS} ms", 30, "accent", True, "middle")
+    o += t(x0 + 20, 128, f"After tick {PATTERN_TICK}", 18, bold=True) + lines(x0 + 20, 156, ("The pattern is made from", "its random value, which", "nobody knew before."))
+    o += t(x1 - 20, 128, "Before the receipt", 18, bold=True, anchor="end") + lines(x1 - 20, 156, ("The film was there when", f"its hash {b(HASH)} reached", "the notary."), "end")
+    # the same pattern, shown and then filmed on a cup
+    px, py, c = 334, 134, 11; o += grid(px, py, c) + stroke(f"M{px + 80} 161h26m-8-7 8 7-8 7")
+    fx = 456; o += stroke(f"M{fx} 106h124v104H{fx}z") + stroke(f"M{fx} 188h22M{fx + 88} 188h36", "soft", 1.5) + stroke(f"M{fx + 88} 134h9a15 15 0 0 1 0 32h-9", "ink")
+    o += stroke(f"M{fx + 18} 118h70v64q0 12-12 12h-46q-12 0-12-12z", "ink", 2, "{paper}") + grid(fx + 20, 126, 11)
+    o += t(px + 33, 232, "shown", 15, "soft", anchor="middle") + t(fx + 62, 232, "filmed", 15, "soft", anchor="middle")
+    # the ruler, to scale
+    o += stroke(f"M24 {base}H856" + "".join(f"M{X(ms)} {base}v{12 if ms % 10 == 0 else 7}" for ms in range(0, 52, TICK_MS)), "soft", 1.5) + stroke(f"M{x0} {base + 12}V{base}H{x1}v12", "accent", 3)
+    o += "".join(t(X(ms), base + 32, str(ms), 15, "soft", anchor="middle") for ms in (10, 20, 30, 40)) + t(x0, base + 32, "0 ms", 15, "accent", True, "middle") + t(x1, base + 32, f"{RECEIPT_MS} ms", 15, "accent", True, "middle")
+    o += t(mid, base + 68, "Anyone faking it has only these 48 ms to make a film that shows this pattern.", anchor="middle")
+    return base + 88, o, "When could this have been filmed?", f"The pattern is made from the random value in tick {PATTERN_TICK}, at zero, so the film is later. Its hash {HASH} reached the notary at {RECEIPT_MS} ms, so the film is earlier. In between, the same pattern is shown and filmed on a cup."
+
+def message(y, fields, back=False):
+    """a message is an arrow, and what is written in it is all it carries"""
+    x0, x1, h, tip = 230, 638, 54, 25; o = stroke(f"M{x0 + tip} {y}H{x1}v{h}H{x0 + tip}L{x0} {y + h / 2}z" if back else f"M{x0} {y}H{x1 - tip}L{x1} {y + h / 2}L{x1 - tip} {y + h}H{x0}z", "accent", 2, "{tint}")
+    a, z = (x0 + tip, x1) if back else (x0, x1 - tip); w = (z - a) / len(fields)
+    return o + "".join((stroke(f"M{f(a + w * i)} {y + 11}v{h - 22}", "accent", 1.5) if i else "") + t(a + w * (i + .5), y + h / 2 + 6, q, 17, anchor="middle") for i, q in enumerate(fields))
+def notary_message():
+    o = t(24, 35, "Recorder", 23, bold=True) + t(664, 35, "Notary", 23, bold=True)
+    y1, y2 = 62, 168; o += t(434, y1 - 12, "signed by the recorder", 15, "soft", anchor="middle") + message(y1, (f"number {b(NUMBER, 'ink')}", f"hash {b(HASH)}"))
+    o += t(24, y1 + 14, "The film stays here.", bold=True) + lines(24, y1 + 36, ("Each hash also covers", "the one before.")) + lines(664, y1 + 22, ("takes one hash", "for each number"))
+    o += t(434, y2 - 12, "receipt, signed by the notary", 15, "soft", anchor="middle") + message(y2, (f"for {b(HASH)}", f"time {b(f'{RECEIPT_MS} ms', 'ink')}", f"salt {b(SALT, 'ink')}"), True)
+    o += lines(24, y2 + 22, ("keeps the receipt", "with the film")) + lines(664, y2 + 22, ("adds a random salt", "and answers at once"))
+    r = 276; m = 446; o += stroke(f"M255 {y2 + 64}v8H638v-8", "accent") + stroke(f"M{m} {y2 + 72}V{r + 22}m-7-8 7 8 7-8", "accent") + t(m + 14, r - 14, "hash of the receipt", 15, "soft")
+    o += stroke(f"M24 {r}H{m - 14}M{m + 14} {r}H856", "rule", 1.5) + t(24, r + 34, "Public", 23, bold=True)
+    o += t(m - 130, r + 48, NEIGHBORS[0], 20, "soft", anchor="middle") + t(m, r + 48, RECEIPT, 20, "accent", True, "middle") + t(m + 130, r + 48, NEIGHBORS[1], 20, "soft", anchor="middle")
+    o += lines(24, r + 60, ("salted hashes only",)) + lines(664, r + 30, (f"Without the salt, nobody", f"can tell that {b(RECEIPT)}", f"stands for {b(HASH)}."))
+    return r + 90, o, "What crosses the network", f"The recorder signs and sends a number and a hash, {HASH}, and keeps the film. The notary signs a receipt with the hash, the time and a random salt. Only the hash of that receipt, {RECEIPT}, becomes public."
 
 def notary_check():
-    y0, y1, y2 = 74, 158, 242; cw = 214; ex = cw - 14; o = outline(1, 14, cw, 274, "") + text(15, 42, "in the recording", "name")
-    for q, n, g in ((y0, "hash", hashed(ex - S, y0, SENT, True)), (y0 + 42, "time", text(ex, y0 + 48, CLOCK, "mono", "end")), (y0 + 84, "salt", noise(ex - 48, y0 + 84, "salt of the receipt", 48)),
-                    (y0 + 126, "neighbors", hashed(ex - S, y0 + 126, LEAVES[0], True)), (y0 + 168, "", hashed(ex - S, y0 + 168, LEAVES[2], True))): o += text(15, q + 6, n) + g
-    # hashed again, step by step, up to the root
-    a, b, c = 340, 476, 612; q = y0 + 42; j = 262
-    o += flow([(cw + 8, y0), (cw + 8, q), (cw + 8, y0 + 84)], a - V - 6, q) + hashed(a, q, REC) + text(a, q - 31, "salted", "", "middle")
-    o += arrow([(a + V + 1, q), (b - V - 6, q)]) + hashed(b, q, "4f2e") + arrow([(b + V + 1, q), (c - V - 6, q)]) + hashed(c, q, ROOT)
-    o += arrow([(cw + 8, y0 + 126), (b, y0 + 126), (b, q + 25)]) + arrow([(cw + 8, y0 + 168), (c, y0 + 168), (c, q + 25)])
-    # and the notary's own word
-    kx = 734; o += outline(kx, q - 58, W - 1 - kx, 82, "") + text(kx + 14, q - 32, "tick 42", "name") + text(kx + 14, q + 6, "signed", "soft") + hashed(W - 15 - S, q, ROOT, True)
-    o += line([(c + V + 6, q), (676, q)]) + yes(693, q) + line([(710, q), (kx - 6, q)]) + text(693, q - 18, "same", "good", "middle")
-    return 294, o, "A recording holds the hash, the time and the salt, and the neighboring hashes in the tick. Hashed again step by step they give the salted hash, then a root, which has to be the one in the notary’s signed tick 42. Nobody has to be asked."
+    lw = 382; ys = (150, 200, 256); foot = 270; o = ""
+    def tree(x, own):
+        a, m, c, j, r = x + 71, x + 191, x + 311, x + 131, x + 209
+        o = stroke(f"M{a} {ys[0]}L{j} {ys[1]}M{c} {ys[0]}V{ys[1]}L{r} {ys[2]}") + stroke(f"M{m} {ys[0]}L{j} {ys[1]}L{r} {ys[2]}V{foot}", "accent", 3)
+        o += "".join(f'<circle cx="{p}" cy="{q}" r="5" fill="{{accent}}"/>' for p, q in ((m, ys[0]), (j, ys[1]), (r, ys[2]))) + t(m, 134, RECEIPT, 20, "accent", True, "middle")
+        for p, n in ((a, NEIGHBORS[0]), (c, NEIGHBORS[1])):
+            o += (f'<circle cx="{p}" cy="{ys[0]}" r="5" fill="{{soft}}"/>' + t(p, 134, n, 20, "soft", anchor="middle")) if own else (f'<rect x="{p - 6}" y="{ys[0] - 6}" width="12" height="12" fill="{{soft}}"/>' + t(p, 134, "from the file", 15, "soft", anchor="middle"))
+        return o + f'<rect x="{x}" y="{foot}" width="{lw}" height="56" fill="{{tint}}"/>'
+    L, R = 24, 474; o += t(L, 34, f"The notary signs a tick every {TICK_MS} ms", 22, bold=True) + t(R, 34, "Anyone checks the file offline", 22, bold=True)
+    o += lines(L, 64, ("It hashes all receipts since the last tick,", "two at a time, down to one hash.")) + lines(R, 64, (f"Hash the film: is it the {b(HASH)} on the receipt?", "Then hash the receipt, and on down."))
+    o += tree(L, True) + tree(R, False)
+    o += t(L + 18, foot + 34, f"Tick {HELD}, signed", 18, bold=True) + t(L + lw - 18, foot + 36, ROOT, 24, "accent", True, "end") + t(440, foot + 38, "=", 30, "accent", True, "middle") + t(R + 18, foot + 36, ROOT, 24, "accent", True) + t(R + lw - 18, foot + 34, "worked out again", 18, bold=True, anchor="end")
+    o += lines(L, foot + 84, (f"The tick also holds the hash of tick {HELD - 1}, other", "notaries\u2019 ticks and a new random value.")) + lines(R, foot + 84, ("The file brings the receipt, the tick and the", "hashes beside the path. Nobody is asked."))
+    return foot + 122, o, "How a receipt is checked", f"Left, the notary hashes the receipts since the last tick two at a time down to one hash, {ROOT}, and signs it in tick {HELD}. Right, the same is worked out again from the recording alone and has to give the same hash."
+NOTARY = ("notary_window", "notary_message", "notary_check")
 
 # ---- the other READMEs ----------------------------------------------------------------------------
 def parts():
@@ -224,8 +219,10 @@ def phone_setup():
     k = (W - 40) / 900; fs = (phone.side, phone.front, phone.back)
     o = "".join(at(i * (300 * k + 20), 0, fn(), k) for i, fn in enumerate(fs)); return 256 * k + 30, o + "".join(text(i * (300 * k + 20), 256 * k + 24, t) for i, t in enumerate(("from the side", "what the front camera films", "what the back camera films"))), " ".join(phone.LABELS[fn.__name__] for fn in fs)
 
-ALL = "notary-overview notary-tick notary-window notary-check parts examiner-flow projector-setup how-it-works phone-setup".split()
+ALL = "notary-window notary-message notary-check parts examiner-flow projector-setup how-it-works phone-setup".split()
 if __name__ == "__main__":
     for n in sys.argv[1:] or ALL:
-        kit._defs.clear(); h, body, title = globals()[n.replace("-", "_")](); wide = n == "how-it-works"
+        fn = n.replace("-", "_")
+        if fn in NOTARY: print(n, f"{plain(n, *globals()[fn]()) / 1000:.0f} KB"); continue
+        kit._defs.clear(); h, body, title = globals()[fn](); wide = n == "how-it-works"
         print(n, f"{write(n, kit.W if wide else W, h, body, title, 'w' if wide else 's') / 1000:.0f} KB")

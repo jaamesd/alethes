@@ -277,19 +277,7 @@ async fn timestamp_services_are_asked_about_ticks_only_while_someone_records() {
     let head: Signed =
         serde_json::from_value(get_json(format!("{}/v2/head", n.url())).await).unwrap();
     let key = Keypair::generate();
-    let data = OpenData {
-        version: VERSION,
-        mode: MODE_DIRECT,
-        emitters: EMIT_SCREEN,
-        slot_ms: 33,
-        segment_ms: 33,
-        nonce: h(b"a recording"),
-        device: "test".into(),
-    };
-    let open = Signed::sign(
-        Block::open(key.public(), now_ms(), &[head.id()], &data),
-        &key,
-    );
+    let open = Entry::sign(&key, 0, h(b"a recording"));
     let sent = reqwest::Client::new()
         .post(format!("{}/v2/entry", n.url()))
         .json(&open)

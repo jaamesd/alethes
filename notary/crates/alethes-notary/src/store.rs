@@ -14,7 +14,7 @@ use std::io::{BufRead, Read, Seek, Write};
 use std::path::{Path, PathBuf};
 use tokio::sync::oneshot;
 
-// after this long without a block, or after its close, a session is forgotten
+// after this long without an entry a session is forgotten
 pub(crate) const SESSION_KEEP_MS: u64 = 10 * 60 * 1000;
 // the newest blocks of a session that can be sent again for the same receipt; clients have at most
 // 512 in flight and repeat 64
@@ -86,10 +86,8 @@ pub(crate) struct Seen {
 /// One accepted entry, as tags.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(crate) struct Accepted {
-    pub kind: u8,
     pub seq: u64,
     pub author: Tag,
-    pub session: Tag,
     pub entry: Tag,
     pub seen: Seen,
     // how long the log is with its leaf in it; the store fills it in
@@ -113,10 +111,7 @@ struct Held {
 pub(crate) struct Session {
     // whom it counts for; not written down, so nobody after a restart
     keys: Vec<Key>,
-    pub author: Tag,
     pub next: u64,
-    pub last: Tag,
-    pub closed: bool,
     pub heard_ms: u64,
     entries: HashMap<Tag, Seen>,
     order: VecDeque<Accepted>,
@@ -280,9 +275,8 @@ pub(crate) struct Store {
     // of every MARK_EVERY-th tick
     marks: Vec<Mark>,
     pub pending: Vec<Hash32>,
+    // by their key, of which a session has one of its own
     sessions: HashMap<Tag, Session>,
-    // one chain per key: a second open by the same author is a second block at seq 0
-    authors: HashMap<Tag, Tag>,
     held: Held,
     held_for: HashMap<Key, Held>,
     // blocks held that are not this notary's own: beacons and peer heads
@@ -520,9 +514,6 @@ impl Store {
         let Some(s) = self.sessions.remove(tag) else {
             return;
         };
-        if self.authors.get(&s.author) == Some(tag) {
-            self.authors.remove(&s.author);
-        }
         self.tally(&s.keys, |held| {
             held.blocks -= s.order.len();
             held.sessions.remove(&(s.heard_ms, *tag));
@@ -556,21 +547,17 @@ impl Store {
         true
     }
 
-    pub fn has_opened(&self, author: &Tag) -> bool {
-        self.authors.contains_key(author)
-    }
-
-    pub fn seen(&self, session: &Tag, entry: &Tag) -> Option<Seen> {
-        self.sessions.get(session)?.entries.get(entry).copied()
+    pub fn seen(&self, author: &Tag, entry: &Tag) -> Option<Seen> {
+        self.sessions.get(author)?.entries.get(entry).copied()
     }
 
     pub fn recording(&self, now_ms: u64, idle_ms: u64) -> bool {
         self.sessions
             .values()
-            .any(|s| !s.closed && now_ms.saturating_sub(s.heard_ms) < idle_ms)
+            .any(|s| now_ms.saturating_sub(s.heard_ms) < idle_ms)
     }
 
-    // the caller has checked that an open is new and that anything else extends its session
+    // the caller has checked that its number is the next one
     pub fn accept(&mut self, leaf: Hash32, mut a: Accepted, keys: Vec<Key>) {
         self.pending.push(leaf);
         self.write(record::leaf(&leaf));
@@ -586,37 +573,31 @@ impl Store {
 
     fn remember(&mut self, a: Accepted, keys: Vec<Key>) {
         // the journal can still have a session that was forgotten and then sent again from its start
-        if a.kind == kind::OPEN {
-            self.drop_session(&a.session);
+        if a.seq == 0 {
+            self.drop_session(&a.author);
         }
-        self.authors.insert(a.author, a.session);
-        let s = self.sessions.entry(a.session).or_insert_with(|| Session {
+        let s = self.sessions.entry(a.author).or_insert_with(|| Session {
             keys,
-            author: a.author,
             next: 0,
-            last: a.entry,
-            closed: false,
             heard_ms: 0,
             entries: HashMap::new(),
             order: VecDeque::new(),
         });
         s.next = a.seq + 1;
-        s.last = a.entry;
-        s.closed |= a.kind == kind::CLOSE;
         let before = std::mem::replace(&mut s.heard_ms, a.seen.time_ms);
         s.entries.insert(a.entry, a.seen);
         s.order.push_back(a);
         let keys = s.keys.clone();
         self.tally(&keys, |held| {
             held.blocks += 1;
-            held.sessions.remove(&(before, a.session));
-            held.sessions.insert((a.seen.time_ms, a.session));
+            held.sessions.remove(&(before, a.author));
+            held.sessions.insert((a.seen.time_ms, a.author));
         });
         let keep = match self.make_room(&keys, false, a.seen.time_ms) {
             true => SESSION_BLOCKS,
             false => FEWEST_BLOCKS,
         };
-        let s = self.sessions.get_mut(&a.session).expect("just heard from");
+        let s = self.sessions.get_mut(&a.author).expect("just heard from");
         let over = s.order.len().saturating_sub(keep);
         for old in s.order.drain(..over) {
             s.entries.remove(&old.entry);
@@ -946,10 +927,6 @@ mod tests {
     }
 
     fn entry(session: u8, seq: u64, time_ms: u64) -> Accepted {
-        let kind = match seq {
-            0 => kind::OPEN,
-            _ => kind::COMMIT,
-        };
         let mut entry = [session; 16];
         entry[..8].copy_from_slice(&seq.to_be_bytes());
         let seen = Seen {
@@ -958,10 +935,8 @@ mod tests {
             time_ms,
         };
         Accepted {
-            kind,
             seq,
             author: [session; 16],
-            session: [session + 1; 16],
             entry,
             seen,
             log_end: 0,
@@ -1091,16 +1066,16 @@ mod tests {
         settle(&s);
         let journal = || std::fs::read(dir.join("sessions.log")).unwrap();
         let has = |bytes: &[u8], tag: [u8; 16]| bytes.windows(16).any(|w| w == tag);
-        assert!(has(&journal(), [41; 16]) && has(&journal(), [81; 16]));
+        assert!(has(&journal(), [40; 16]) && has(&journal(), [80; 16]));
 
         // the first goes on, the second is not heard from again
         let later = start + SESSION_KEEP_MS + 5000;
         s.accept(h(&[3]), entry(40, 3000, later - 1000), vec![]);
         s.forget(later);
         settle(&s);
-        assert!(has(&journal(), [41; 16]) && !has(&journal(), [81; 16]));
-        assert!(!s.has_opened(&[80; 16]) && s.has_opened(&[40; 16]));
-        assert_eq!(journal().len(), 8 + 122 * SESSION_BLOCKS);
+        assert!(has(&journal(), [40; 16]) && !has(&journal(), [80; 16]));
+        assert!(s.session(&[80; 16]).is_none() && s.session(&[40; 16]).is_some());
+        assert_eq!(journal().len(), 8 + 105 * SESSION_BLOCKS);
 
         drop(s);
         // what is left is enough to go on with after a restart, and to repeat a receipt
@@ -1119,24 +1094,10 @@ mod tests {
         .unwrap();
         assert_eq!(kept.last().unwrap().seq, 3000);
         assert_eq!(kept.len(), SESSION_BLOCKS);
-        let left = again.session(&[41; 16]).expect("it goes on");
-        assert_eq!((left.next, left.closed), (3001, false));
-        assert!(again.seen(&[41; 16], &kept[5].entry).is_some());
+        let left = again.session(&[40; 16]).expect("it goes on");
+        assert_eq!(left.next, 3001);
+        assert!(again.seen(&[40; 16], &kept[5].entry).is_some());
         let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn an_old_session_that_ends_does_not_take_a_newer_one_with_it() {
-        let mut s = Store::default();
-        s.accept(h(&[1]), entry(40, 0, 1000), vec![]);
-        let newer = Accepted {
-            session: [99; 16],
-            ..entry(40, 0, 1000 + SESSION_KEEP_MS)
-        };
-        s.accept(h(&[2]), newer, vec![]);
-        s.forget(1000 + SESSION_KEEP_MS);
-        assert!(s.session(&[41; 16]).is_none() && s.session(&[99; 16]).is_some());
-        assert!(s.has_opened(&[40; 16]));
     }
 
     #[test]
@@ -1234,12 +1195,12 @@ mod tests {
         // and of the first two's, the second is only zeros where the end should be
         let journal = dir.join("sessions.log");
         let mut bytes = std::fs::read(&journal).unwrap();
-        bytes[8 + 2 * 122 - 30..8 + 2 * 122].fill(0);
+        bytes[8 + 2 * 105 - 30..8 + 2 * 105].fill(0);
         std::fs::write(&journal, bytes).unwrap();
         for _ in 0..2 {
             let mut s = Store::default();
             s.open(&dir, key.public(), 50, false, lock(&dir)).unwrap();
-            let left = s.session(&[8; 16]).unwrap();
+            let left = s.session(&[7; 16]).unwrap();
             assert_eq!((left.next, left.entries.len()), (1, 1));
             // the log grows past where they were
             for n in 0..5 {
@@ -1261,13 +1222,12 @@ mod tests {
         }
         // forgotten, but not yet gone from the journal, when its first block comes again
         s.sessions.clear();
-        s.authors.clear();
         s.accept(h(b"again"), entry(7, 0, now_ms()), vec![]);
         settle(&s);
         drop(s);
         let mut s = Store::default();
         s.open(&dir, key.public(), 50, false, lock(&dir)).unwrap();
-        let left = s.session(&[8; 16]).unwrap();
+        let left = s.session(&[7; 16]).unwrap();
         assert_eq!((left.next, left.entries.len()), (1, 1));
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -1282,7 +1242,6 @@ mod tests {
             s.sessions.values().filter(of).map(|x| x.order.len()).sum()
         };
         s.held.sessions.len() == s.sessions.len()
-            && s.authors.len() == s.sessions.len()
             && s.held.blocks == blocks(&|_| true)
             && s.held_for
                 .iter()
@@ -1292,7 +1251,7 @@ mod tests {
     fn opened(n: u64, time_ms: u64) -> Accepted {
         let tag: Tag = h(&n.to_be_bytes()).0[..16].try_into().unwrap();
         let mut a = entry(0, 0, time_ms);
-        (a.author, a.session, a.entry) = (tag, tag, tag);
+        (a.author, a.entry) = (tag, tag);
         a
     }
 
@@ -1311,7 +1270,7 @@ mod tests {
             assert!(s.held_for[&at(1)[0]].sessions.len() <= MAX_HELD_FOR_ONE.sessions);
         }
         assert!(refused > 0, "sessions still in use were given up");
-        assert!(s.session(&opened(9, 0).session).is_some());
+        assert!(s.session(&opened(9, 0).author).is_some());
         assert!(tallied(&s));
     }
 
@@ -1325,10 +1284,10 @@ mod tests {
         assert!(!s.make_room(&at(newcomer), true, 1000), "all are in use");
         // the first one goes on, so the next ones are given up
         let mut more = opened(0, now);
-        (more.kind, more.seq, more.entry) = (kind::COMMIT, 1, [1; 16]);
+        (more.seq, more.entry) = (1, [1; 16]);
         s.accept(h(&[2]), more, at(0));
         assert!(s.make_room(&at(newcomer), true, now));
-        assert!(s.session(&more.session).is_some());
+        assert!(s.session(&more.author).is_some());
         assert_eq!(s.sessions.len(), MAX_HELD.sessions - 1);
         assert!(tallied(&s));
         s.forget(now + SESSION_KEEP_MS);
@@ -1342,7 +1301,7 @@ mod tests {
             s.accept(h(&[1]), opened(n, 1000), at(1));
             for seq in 1..1500u64 {
                 let mut a = opened(n, 1000);
-                (a.kind, a.seq) = (kind::COMMIT, seq);
+                a.seq = seq;
                 a.entry = h(&(n * 10_000 + seq).to_be_bytes()).0[..16]
                     .try_into()
                     .unwrap();

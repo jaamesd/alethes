@@ -199,7 +199,7 @@ async fn every_attack_is_caught_by_its_check() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn notary_refuses_what_does_not_extend_a_chain() {
+async fn notary_takes_one_hash_for_each_number_and_nothing_else() {
     let a = notary(vec![]).await;
     let c = alethes_cli::http();
     let n = alethes_cli::Notary::connect(&c, &a.url(), false)
@@ -207,14 +207,44 @@ async fn notary_refuses_what_does_not_extend_a_chain() {
         .unwrap();
     let tick = n.newest().unwrap().id();
     let (url, pk) = (a.url(), a.public);
-    let send = |entry: Signed| {
+    let send = |entry: Entry| {
         let c = c.clone();
         let url = url.clone();
         async move { post(&c, &url, &pk, &entry).await }
     };
+    let refused = |r: anyhow::Result<Signed>| r.unwrap_err().to_string();
     let key = Keypair::generate();
+    let nth = |seq: u64, what: &[u8]| Entry::sign(&key, seq, h(what));
+
+    assert!(refused(send(nth(1, b"early")).await).starts_with("404"));
+    let first = send(nth(0, b"open")).await.unwrap();
+    let again = send(nth(0, b"open")).await.unwrap();
+    assert_eq!(again, first, "same entry, same receipt");
+    assert!(refused(send(nth(0, b"another start")).await).starts_with("409"));
+
+    let forged = Entry {
+        author: key.public(),
+        ..Entry::sign(&Keypair::generate(), 1, h(b"one"))
+    };
+    assert!(refused(send(forged).await).starts_with("400"));
+    let renumbered = Entry {
+        seq: 1,
+        ..nth(2, b"one")
+    };
+    assert!(refused(send(renumbered).await).starts_with("400"));
+    let swapped = Entry {
+        hash: h(b"other"),
+        ..nth(1, b"one")
+    };
+    assert!(refused(send(swapped).await).starts_with("400"));
+    assert!(refused(send(nth(2, b"two")).await).starts_with("409"));
+    send(nth(1, b"one")).await.unwrap();
+    assert!(refused(send(nth(1, b"another one")).await).starts_with("409"));
+    send(nth(2, b"two")).await.unwrap();
+
+    // a block of the recording itself is not taken, nor anything said beside the hash
     let data = OpenData {
-        version: VERSION,
+        version: SESSION_VERSION,
         mode: MODE_DIRECT,
         emitters: EMIT_SCREEN,
         slot_ms: 500,
@@ -222,54 +252,18 @@ async fn notary_refuses_what_does_not_extend_a_chain() {
         nonce: Hash32(rand::random()),
         device: "test".into(),
     };
-    let open = Signed::sign(Block::open(key.public(), now_ms(), &[tick], &data), &key);
-    let sid = open.id();
-    let first = send(open.clone()).await.unwrap();
-    assert_eq!(
-        send(open.clone()).await.unwrap(),
-        first,
-        "same block, same receipt"
+    let other = Keypair::generate();
+    let open = Signed::told(
+        Block::open(other.public(), now_ms(), &[tick], &data),
+        &other,
     );
-
-    let refused = |r: anyhow::Result<Signed>| r.unwrap_err().to_string();
-
-    // an open whose two links are out of order never reaches the chain rules
-    let mut unsorted = Block::open(Keypair::generate().public(), 0, &[tick, sid], &data);
-    unsorted.links.reverse();
-    let body = serde_json::json!({ "block": unsorted, "sig": first.sig });
-    let resp = c
-        .post(format!("{}/v2/entry", a.url()))
-        .json(&body)
-        .send()
-        .await
-        .unwrap();
-    assert!(resp.status().is_client_error(), "{}", resp.status());
-    let other = Block::open(key.public(), now_ms() + 1, &[tick], &data);
-    assert!(refused(send(Signed::sign(other, &key)).await).starts_with("409"));
-
-    let slot = Block::slot(
-        key.public(),
-        0,
-        now_ms(),
-        sid,
-        vec![Link::to(rel::TICK, tick)],
-    );
-    let commit = |seq: u64, prev: Hash32, t: u64| {
-        Block::commit(key.public(), seq, now_ms(), prev, sid, &[slot.id()], &[], t)
-    };
-    let stranger = Keypair::generate();
-    let forged = Signed::sign(commit(1, sid, 0), &stranger);
-    assert!(refused(send(forged).await).starts_with("400"));
-    assert!(refused(send(Signed::bare(slot.clone())).await).starts_with("400"));
-    assert!(refused(send(Signed::sign(commit(2, sid, 0), &key)).await).starts_with("409"));
-    let c1 = Signed::sign(commit(1, sid, 0), &key);
-    send(c1.clone()).await.unwrap();
-    assert!(refused(send(Signed::sign(commit(1, sid, 1), &key)).await).starts_with("409"));
-    let elsewhere = Block::commit(key.public(), 1, 0, sid, Hash32([5; 32]), &[], &[], 0);
-    assert!(refused(send(Signed::sign(elsewhere, &key)).await).starts_with("404"));
-    let close = Signed::sign(Block::close(key.public(), 2, now_ms(), c1.id(), sid), &key);
-    send(close).await.unwrap();
-    assert!(refused(send(Signed::sign(commit(2, c1.id(), 0), &key)).await).starts_with("409"));
+    let mut more = serde_json::to_value(open.entry().unwrap()).unwrap();
+    more["kind"] = "open".into();
+    for body in [serde_json::to_value(&open).unwrap(), more] {
+        let sent = c.post(format!("{}/v2/entry", a.url())).json(&body);
+        let status = sent.send().await.unwrap().status();
+        assert!(status.is_client_error(), "{status}");
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -434,27 +428,12 @@ async fn live_socket(n: &Handle) -> Socket {
     tokio_tungstenite::connect_async(url).await.unwrap().0
 }
 
-// a session of `count` commits, none linking a slot, ready to be sent in order
-fn chain(tick: Hash32, count: u64) -> Vec<Signed> {
+// a session of `count` entries after its first, ready to be sent in order
+fn chain(count: u64) -> Vec<Entry> {
     let key = Keypair::generate();
-    let data = OpenData {
-        version: VERSION,
-        mode: MODE_DIRECT,
-        emitters: EMIT_SCREEN,
-        slot_ms: 500,
-        segment_ms: 1000,
-        nonce: Hash32(rand::random()),
-        device: "test".into(),
-    };
-    let open = Signed::sign(Block::open(key.public(), now_ms(), &[tick], &data), &key);
-    let sid = open.id();
-    let mut blocks = vec![open];
-    for seq in 1..=count {
-        let prev = blocks.last().unwrap().id();
-        let commit = Block::commit(key.public(), seq, now_ms(), prev, sid, &[], &[], 0);
-        blocks.push(Signed::sign(commit, &key));
-    }
-    blocks
+    (0..=count)
+        .map(|seq| Entry::sign(&key, seq, Hash32(rand::random())))
+        .collect()
 }
 
 async fn text(socket: &mut Socket) -> serde_json::Value {
@@ -480,15 +459,15 @@ async fn live_socket_takes_blocks_without_waiting_and_pushes_ticks() {
     assert!(first["blocks"].is_array());
 
     // everything goes out before anything is read
-    let blocks = chain(tick.id(), 40);
+    let blocks = chain(40);
     for b in &blocks {
         let line = serde_json::to_string(b).unwrap();
         socket.send(Message::Text(line.into())).await.unwrap();
     }
-    let unknown = Signed::sign(
-        Block::close(Keypair::generate().public(), 3, 0, h(b"p"), h(b"s")),
-        &Keypair::generate(),
-    );
+    let unknown = Entry {
+        author: Keypair::generate().public(),
+        ..blocks[3]
+    };
     let line = serde_json::to_string(&unknown).unwrap();
     socket.send(Message::Text(line.into())).await.unwrap();
     socket
@@ -539,9 +518,9 @@ async fn a_client_that_stops_reading_is_cut_off_and_delays_nobody() {
     let a = notary(vec![]).await;
     let mut deaf = live_socket(&a).await;
     let first = text(&mut deaf).await;
-    let tick: Signed = serde_json::from_value(first["tick"].clone()).unwrap();
+    assert!(first["tick"].is_object());
     // far more receipts than the socket and the notary's queue for one client can hold
-    let flood = chain(tick.id(), 30_000);
+    let flood = chain(30_000);
     let (mut sink, mut unread) = deaf.split();
     let flooding = tokio::spawn(async move {
         for b in &flood {
@@ -792,12 +771,14 @@ async fn a_long_outage_carries_on_from_its_own_newest_block() {
         dark.len()
     );
     // and they name commits no notary has seen yet, each at least as new as the last
+    let told = evidence::told(&o.manifest);
     let receipted: std::collections::HashSet<Hash32> = dark
         .iter()
         .flat_map(|s| s.links_of(rel::RECEIPT))
         .filter_map(|id| o.manifest.blocks.iter().find(|b| b.id() == id))
-        .filter_map(|r| r.block.link(rel::ENTRY))
+        .map(|r| told[&r.block.link(rel::ENTRY).unwrap()])
         .collect();
+    assert!(!receipted.is_empty());
     let free = dark
         .iter()
         .filter(|s| !receipted.contains(&s.link(rel::LATEST).unwrap()))
@@ -829,7 +810,7 @@ async fn a_long_outage_carries_on_from_its_own_newest_block() {
 // Takes the newest `lose` blocks out of what a notary remembers of its sessions, or all of them:
 // what it is left with after losing its tail, or after ten minutes without the recorder.
 fn forget(dir: &std::path::Path, lose: Option<usize>) {
-    const ENTRY: u64 = 122;
+    const ENTRY: u64 = 105;
     let path = dir.join("sessions.log");
     let len = std::fs::metadata(&path).unwrap().len();
     assert_eq!((len - 8) % ENTRY, 0);

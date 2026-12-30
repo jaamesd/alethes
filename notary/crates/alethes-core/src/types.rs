@@ -2,7 +2,12 @@ use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error as _};
 use std::fmt;
 
+/// of a bundle
 pub const VERSION: u8 = 2;
+/// Of a session, in its open block. Before 3 a notary was sent the session's blocks themselves; since then it is
+/// told only their hashes. Both can be checked, only the newer is made.
+pub const SESSION_VERSION: u8 = 3;
+pub const OLDEST_SESSION: u8 = 2;
 /// The recorder did not say; the examiner decides from the footage.
 pub const MODE_UNDECLARED: u8 = 0;
 pub const MODE_DIRECT: u8 = 1;

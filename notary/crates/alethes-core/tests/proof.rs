@@ -36,7 +36,7 @@ fn record(n: u64) -> Recording {
     let mut blocks = newest.clone();
     let mut leaves = BTreeMap::new();
     let data = OpenData {
-        version: VERSION,
+        version: SESSION_VERSION,
         mode: MODE_DIRECT,
         emitters: EMIT_SCREEN,
         slot_ms: 16,
@@ -45,7 +45,7 @@ fn record(n: u64) -> Recording {
         device: "test".into(),
     };
     let ids: Vec<Hash32> = newest.iter().map(|t| t.id()).collect();
-    let open = Signed::sign(Block::open(me.public(), 1005, &ids, &data), &me);
+    let open = Signed::told(Block::open(me.public(), 1005, &ids, &data), &me);
     let sid = open.id();
     let init = [part(b"ftyp", b"isom"), part(b"moov", b"tracks")].concat();
     let mut film = init.clone();
@@ -80,9 +80,9 @@ fn record(n: u64) -> Recording {
             } else {
                 Block::close(me.public(), seq, at, prev, sid)
             };
-            chain.push(Signed::sign(block, &me));
+            chain.push(Signed::told(block, &me));
         }
-        let entry = chain.last().unwrap().id();
+        let entry = chain.last().unwrap().block.told(SESSION_VERSION);
         held.clear();
         for (k, t) in theirs.iter().zip(&mut newest) {
             let from = (t.id(), t.block.seq);
@@ -197,22 +197,19 @@ fn the_recorder_does_not_choose_what_is_kept() {
     assert_eq!((d.moments, d.held), (7, 7));
     assert!(d.within_ms.unwrap()[1] <= 20, "{d:?}");
     // the end is kept whatever is drawn
+    let end = Some(honest.chain.last().unwrap().told(SESSION_VERSION));
     let kept: Vec<Option<Hash32>> = honest
         .kept
         .iter()
         .map(|k| k.receipt.block.link(rel::ENTRY))
         .collect();
-    assert_eq!(
-        kept.iter().filter(|e| **e == Some(r.manifest.head)).count(),
-        2
-    );
+    assert_eq!(kept.iter().filter(|e| **e == end).count(), 2);
 
     // moments of its own choosing are not the ones the last ticks draw
     let mut own = honest.clone();
     let all = sealed_whole(&r);
     let near = |k: &&Kept| k.receipt.block.time_ms % 1000 == 9;
-    own.kept
-        .retain(|k| k.receipt.block.link(rel::ENTRY) == Some(r.manifest.head));
+    own.kept.retain(|k| k.receipt.block.link(rel::ENTRY) == end);
     own.kept.extend(all.iter().filter(near).cloned());
     assert!(drawn(&own).unwrap().held <= 2);
     // and without the ticks nothing was drawn

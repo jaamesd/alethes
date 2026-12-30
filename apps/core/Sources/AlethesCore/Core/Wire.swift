@@ -165,6 +165,24 @@ public struct Manifest: Sendable {
         if let e = d["evidence"], !(e is NSNull) { evidence = try Evidence(json: e) }
     }
 
+    // Which version of the protocol the session follows; the oldest if that cannot be told.
+    public var sessionVersion: UInt8 {
+        let byId = Dictionary(blocks.map { ($0.id, $0.block) }, uniquingKeysWith: { $1 })
+        var at: Hash32? = head
+        for _ in 0...blocks.count {
+            guard let b = at.flatMap({ byId[$0] }) else { break }
+            if let o = b.openData { return o.version }
+            at = b.link(Rel.prev)
+        }
+        return blocks.lazy.compactMap(\.block.openData).first?.version ?? Proto.oldestSession
+    }
+
+    // For what a receipt can name as its entry, the id of the block that was meant.
+    public var told: [Hash32: Hash32] {
+        let v = sessionVersion
+        return Dictionary(blocks.filter(\.block.isSessionKind).map { ($0.block.told(v, id: $0.id), $0.id) }, uniquingKeysWith: { $1 })
+    }
+
     public init(directory: URL) throws {
         try self.init(json: try JSONSerialization.jsonObject(with: Data(contentsOf: directory.appendingPathComponent("manifest.json"))))
     }

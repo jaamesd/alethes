@@ -263,13 +263,6 @@ pub fn verify_with(m: &Manifest, read: &dyn Fn(&str) -> Option<Vec<u8>>, p: &Pol
     // every block is looked up by its recomputed id; `problems` holds the ones that are not valid
     let listed: Vec<(Hash32, &Block)> = m.blocks.iter().map(|s| (s.id(), &s.block)).collect();
     let all: HashMap<Hash32, &Block> = listed.iter().copied().collect();
-    let mut problems: HashMap<Hash32, String> = HashMap::new();
-    for s in &m.blocks {
-        if let Err(why) = s.check() {
-            problems.insert(s.id(), why);
-        }
-    }
-
     let head = all.get(&m.head).copied();
     let sid = match head {
         Some(b) if b.kind == kind::OPEN => m.head,
@@ -279,6 +272,23 @@ pub fn verify_with(m: &Manifest, read: &dyn Fn(&str) -> Option<Vec<u8>>, p: &Pol
     let open = all.get(&sid).copied().filter(|b| b.kind == kind::OPEN);
     let od = open.and_then(|b| b.open_data());
     let pk = open.map_or(Hash32::ZERO, |b| b.author);
+    let version = od.as_ref().map_or(OLDEST_SESSION, |o| o.version);
+    let mut problems: HashMap<Hash32, String> = HashMap::new();
+    for s in &m.blocks {
+        if let Err(why) = s.check_told(version) {
+            problems.insert(s.id(), why);
+        }
+    }
+    // what a receipt names as its entry leads to the block that was meant; to itself if that is not here
+    let session_kinds = [kind::OPEN, kind::COMMIT, kind::CLOSE];
+    let ours = listed
+        .iter()
+        .filter(|(_, b)| session_kinds.contains(&b.kind));
+    let meant: HashMap<Hash32, Hash32> = ours.map(|(id, b)| (b.told(version), *id)).collect();
+    let entry_of = |receipt: &Block| {
+        let entry = receipt.link(rel::ENTRY)?;
+        Some(meant.get(&entry).copied().unwrap_or(entry))
+    };
 
     let mut a = Acc {
         seen: 1,
@@ -292,7 +302,7 @@ pub fn verify_with(m: &Manifest, read: &dyn Fn(&str) -> Option<Vec<u8>>, p: &Pol
             if let Some(why) = problems.get(&sid) {
                 a.fail(format!("open block: {why}"));
             }
-            if o.version != VERSION {
+            if !(OLDEST_SESSION..=SESSION_VERSION).contains(&o.version) {
                 a.fail("unsupported version");
             }
             // a policy can ask for slower slots, never for faster than the protocol allows
@@ -366,7 +376,7 @@ pub fn verify_with(m: &Manifest, read: &dyn Fn(&str) -> Option<Vec<u8>>, p: &Pol
     let mut receipts_for: HashMap<Hash32, Vec<&Block>> = HashMap::new();
     for (id, b) in listed.iter().filter(|(_, b)| b.kind == kind::RECEIPT) {
         if p.disowned.contains(&b.author) {
-            disowned.insert(*id, b.link(rel::ENTRY));
+            disowned.insert(*id, entry_of(b));
             continue;
         }
         a.seen += 1;
@@ -381,7 +391,7 @@ pub fn verify_with(m: &Manifest, read: &dyn Fn(&str) -> Option<Vec<u8>>, p: &Pol
             a.fail(format!("receipt: {why}"));
             continue;
         }
-        let (Some(entry), Some(tick)) = (b.link(rel::ENTRY), b.link(rel::TICK)) else {
+        let (Some(entry), Some(tick)) = (entry_of(b), b.link(rel::TICK)) else {
             continue;
         };
         match tick_by_id.get(&tick) {
@@ -616,10 +626,10 @@ pub fn verify_with(m: &Manifest, read: &dyn Fn(&str) -> Option<Vec<u8>>, p: &Pol
                 if r.is_some_and(|r| !seen.insert(r.author)) {
                     a.fail(format!("slot {} links two receipts from one notary", s.seq));
                 }
-                match r.and_then(|r| order.get(&r.link(rel::ENTRY)?)) {
+                match r.and_then(|r| order.get(&entry_of(r)?)) {
                     Some(&ord) if ord < g.block.seq => {
                         let r = r.unwrap();
-                        newest = newest.max(Some((ord, r.link(rel::ENTRY))));
+                        newest = newest.max(Some((ord, entry_of(r))));
                         let h = held.entry(r.author).or_insert(0);
                         *h = (*h).max(r.time_ms);
                         if let Some(tick_ms) = ticks.get(&r.author) {
@@ -641,7 +651,7 @@ pub fn verify_with(m: &Manifest, read: &dyn Fn(&str) -> Option<Vec<u8>>, p: &Pol
             let latest: Vec<Hash32> = s.links_of(rel::LATEST).collect();
             let receipted = s
                 .links_of(rel::RECEIPT)
-                .filter_map(|rid| receipt_by_id.get(&rid)?.link(rel::ENTRY))
+                .filter_map(|rid| entry_of(receipt_by_id.get(&rid)?))
                 .chain(
                     s.links_of(rel::RECEIPT)
                         .filter_map(|rid| *disowned.get(&rid)?),

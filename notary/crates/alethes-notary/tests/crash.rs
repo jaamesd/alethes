@@ -56,38 +56,19 @@ async fn record(url: String) -> Vec<Signed> {
     let Some(Ok(Message::Text(first))) = stream.next().await else {
         return vec![];
     };
-    let v: Value = serde_json::from_str(first.as_str()).unwrap();
-    let tick: Signed = serde_json::from_value(v["tick"].clone()).unwrap();
+    assert!(first.as_str().contains("\"tick\""));
     let key = Keypair::generate();
-    let data = OpenData {
-        version: VERSION,
-        mode: MODE_UNDECLARED,
-        emitters: EMIT_SCREEN | EMIT_QR,
-        slot_ms: 33,
-        segment_ms: 33,
-        nonce: Hash32(rand::random()),
-        device: "crash".into(),
-    };
-    let open = Block::open(key.public(), now_ms(), &[tick.id()], &data);
-    let mut out = Signed::sign(open, &key);
-    let sid = out.id();
     let writer = tokio::spawn(async move {
-        let mut prev = sid;
         let offset = Duration::from_millis(33).mul_f64(rand::random::<f64>());
         let start = tokio::time::Instant::now() + offset;
         let mut timer = tokio::time::interval_at(start, Duration::from_millis(33));
-        for seq in 1u64.. {
-            let line = serde_json::to_string(&out).unwrap();
+        for seq in 0u64.. {
+            let entry = Entry::sign(&key, seq, Hash32(rand::random()));
+            let line = serde_json::to_string(&entry).unwrap();
             if sink.send(Message::Text(line.into())).await.is_err() {
                 break;
             }
             timer.tick().await;
-            let slot = Hash32(rand::random());
-            let raw = [Link::raw(rel::VIDEO, Hash32(rand::random()), 40_000)];
-            let t = now_ms();
-            let commit = Block::commit(key.public(), seq, t, prev, sid, &[slot], &raw, t - 33);
-            out = Signed::sign(commit, &key);
-            prev = out.id();
         }
     });
     let mut held = Vec::new();

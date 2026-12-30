@@ -250,7 +250,7 @@ async fn carry(app: Shared, near: WebSocket, far: Far, who: SocketAddr) {
     let there = async {
         while let Some(Ok(message)) = from_near.next().await {
             // charged before anything goes on, whatever it is
-            let entry = message.to_text().ok().map(serde_json::from_str::<Signed>);
+            let entry = message.to_text().ok().map(serde_json::from_str::<Entry>);
             let cost = entry.and_then(Result::ok).as_ref().map_or(1.0, cost) * FORWARDED_COST;
             if !app.gate.admit_forwarded(who.ip(), cost).await {
                 break;

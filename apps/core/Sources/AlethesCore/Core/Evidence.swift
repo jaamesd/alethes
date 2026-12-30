@@ -70,8 +70,9 @@ struct Draw {
         }
         chain.reverse()
         ids.reverse()
+        let told = m.told
         for s in m.blocks where s.block.isKind(.receipt) {
-            guard let entry = s.block.link(Rel.entry) else { continue }
+            guard let entry = s.block.link(Rel.entry).flatMap({ told[$0] }) else { continue }
             let key = Key(entry: entry, notary: s.block.author), id = s.id
             if let first = receipts[key], (first.block.timeMs, first.id) <= (s.block.timeMs, id) { continue }
             receipts[key] = (id, s.block)

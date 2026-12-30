@@ -154,12 +154,12 @@ public enum FastBundle {
     // When each frame's hash was really made, for recordings from before a hash said so itself: their
     // frame hashes claim the end of the film they cover. The back camera's hashes and the motion's
     // did not have to, so the time those took to be signed is taken off the frame's signature.
-    static func hashTimes(_ commits: [(id: Hash32, block: Block)], receipts: [Block], segment: UInt64) -> [Hash32: UInt64] {
+    static func hashTimes(_ commits: [(id: Hash32, block: Block)], receipts: [Block], told: [Hash32: Hash32], segment: UInt64) -> [Hash32: UInt64] {
         func capped(_ b: Block) -> Bool { b.tStartMs.map { b.timeMs >= $0 + segment && b.timeMs <= $0 + segment + 1 } ?? false }
         let frames = commits.filter { $0.block.link(Rel.video) != nil }, others = commits.filter { $0.block.link(Rel.video) == nil && !capped($0.block) }
         guard !others.isEmpty, frames.filter({ capped($0.block) }).count * 5 > frames.count * 4 else { return [:] }
         var signed = [Hash32: [Hash32: UInt64]]()
-        for r in receipts { if let e = r.link(Rel.entry) { signed[e, default: [:]][r.author] = r.timeMs } }
+        for r in receipts { if let e = r.link(Rel.entry).flatMap({ told[$0] }) { signed[e, default: [:]][r.author] = r.timeMs } }
         var took = [Hash32: [UInt64]]()
         for c in others { for (n, at) in signed[c.id] ?? [:] where at >= c.block.timeMs { took[n, default: []].append(at - c.block.timeMs) } }
         let usual = took.mapValues { $0.sorted()[$0.count / 2] }
@@ -171,7 +171,7 @@ public enum FastBundle {
 
     public static func graph(_ dir: URL) -> LoopGraph? {
         guard let m = try? Manifest(directory: dir) else { return nil }
-        let blocks = Dictionary(m.blocks.map { ($0.id, $0.block) }, uniquingKeysWith: { a, _ in a })
+        let blocks = Dictionary(m.blocks.map { ($0.id, $0.block) }, uniquingKeysWith: { a, _ in a }), told = m.told
         var mine = [(id: Hash32, block: Block)]()
         var cur: Hash32? = m.head
         while let id = cur, mine.count <= m.blocks.count, let b = blocks[id] {
@@ -230,7 +230,7 @@ public enum FastBundle {
             node(.init(id: tk.id.hex, kind: .tick, lane: name(tk.block.author), t: t(tk.block.timeMs), label: "\(tk.block.seq)", value: tk.block.tickData?.entropy.hex))
         }
         let segment = UInt64(open.block.openData?.segmentMs ?? 33)
-        let made = hashTimes(commits, receipts: all.filter { $0.block.isKind(.receipt) }.map(\.block), segment: segment)
+        let made = hashTimes(commits, receipts: all.filter { $0.block.isKind(.receipt) }.map(\.block), told: told, segment: segment)
         for (k, c) in shown.enumerated() {
             let from = t(c.block.tStartMs ?? c.block.timeMs), to = k + 1 < shown.count ? t(shown[k + 1].block.tStartMs ?? c.block.timeMs) : from + Double(segment)
             node(.init(id: c.id.hex, kind: .commit, lane: "Session", t: t(made[c.id] ?? c.block.timeMs), label: "\(k)", film: from...max(from, to)))
@@ -238,7 +238,7 @@ public enum FastBundle {
         // by notary and the entry signed
         var receipts = [[Hash32]: Hash32]()
         for r in all where r.block.isKind(.receipt) {
-            guard let entry = r.block.link(Rel.entry) else { continue }
+            guard let entry = r.block.link(Rel.entry).flatMap({ told[$0] }) else { continue }
             receipts[[r.block.author, entry]] = r.id
             guard frames.contains(entry) || entry == sid else { continue }
             node(.init(id: r.id.hex, kind: .receipt, lane: name(r.block.author), t: t(r.block.timeMs), label: "receipt"))
@@ -256,7 +256,7 @@ public enum FastBundle {
                     if blocks[link.id] != nil { edges.append((link.id.hex, own)) }
                 case Rel.receipt:
                     // a signature on a folded commit counts as one on the frame commit it follows
-                    if let r = blocks[link.id], let entry = r.link(Rel.entry), let frame = entry == sid ? sid : before[entry], let shownReceipt = receipts[[r.author, frame]] {
+                    if let r = blocks[link.id], let entry = r.link(Rel.entry).flatMap({ told[$0] }), let frame = entry == sid ? sid : before[entry], let shownReceipt = receipts[[r.author, frame]] {
                         edges.append((shownReceipt.hex, own))
                     }
                 case Rel.latest:

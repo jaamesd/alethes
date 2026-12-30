@@ -206,7 +206,7 @@ fn latest_names_the_newest_block_a_linked_receipt_is_for() {
                     .find(|r| {
                         r.block.kind == kind::RECEIPT
                             && r.block.author == b
-                            && r.block.link(rel::ENTRY) == Some(s.sid)
+                            && r.block.link(rel::ENTRY) == Some(s.told(&s.sid))
                     })
                     .unwrap()
                     .id();
@@ -216,7 +216,7 @@ fn latest_names_the_newest_block_a_linked_receipt_is_for() {
                     .find(|r| {
                         r.block.kind == kind::RECEIPT
                             && r.block.author == b
-                            && r.block.link(rel::ENTRY) == Some(s.head)
+                            && r.block.link(rel::ENTRY) == Some(s.told(&s.head))
                     })
                     .unwrap()
                     .id();
@@ -353,7 +353,7 @@ fn receipt_signed_by_an_untrusted_key_does_not_count_toward_coverage() {
     let mut m = sim.manifest();
     let impostor = Keypair::from_seed([9; 32]);
     let b = sim.notaries[1].pk();
-    let close = m.head;
+    let close = sim.told(&m.head);
     let receipt = m
         .blocks
         .iter_mut()
@@ -696,9 +696,10 @@ fn depth_is_a_raw_part_like_imu() {
         commit
     );
     let id = commit.id();
-    sim.blocks.push(Signed::sign(commit, &sim.session));
+    sim.blocks.push(sim.sign(commit));
+    let told = sim.told(&id);
     for n in 0..2 {
-        let r = sim.notaries[n].receipt(id, t + 1010);
+        let r = sim.notaries[n].receipt(told, t + 1010);
         sim.blocks.push(r);
     }
     sim.head = id;
@@ -858,7 +859,7 @@ fn an_outage_is_a_gap_that_a_policy_may_accept() {
     // one notary's word does not bound a gap for a policy that wants two
     let mut one = sim.manifest();
     let pk = sim.session.public();
-    let late = [4, 5].map(|seq| sim.find(kind::COMMIT, pk, seq).id());
+    let late = [4, 5].map(|seq| sim.told(&sim.find(kind::COMMIT, pk, seq).id()));
     let b = sim.notaries[1].pk();
     one.blocks.retain(|s| {
         let r = &s.block;
@@ -1025,7 +1026,7 @@ fn a_recording_carries_what_its_notaries_would_be_asked() {
     let e = whole.evidence.as_ref().unwrap();
     for s in &sim.blocks {
         if matches!(s.block.kind, kind::OPEN | kind::COMMIT | kind::CLOSE) {
-            let by = e.received.iter().filter(|r| r.entry == s.id());
+            let by = e.received.iter().filter(|r| r.entry == sim.told(&s.id()));
             assert_eq!(by.count(), 2);
         }
     }
@@ -1237,7 +1238,11 @@ fn a_few_receipts_drawn_afterwards_are_enough() {
     let mut shown: Vec<Hash32> = some.received.iter().map(|r| r.entry).collect();
     shown.dedup();
     assert_eq!((some.received.len(), all.received.len()), (16, 44));
-    assert!(shown.contains(&sim.sid) && shown.contains(&sim.head));
+    assert!(
+        [sim.sid, sim.head]
+            .iter()
+            .all(|b| shown.contains(&sim.told(b)))
+    );
     let r = report(&sim, &few);
     assert!(r.ok, "{:#?}", r.checks);
     assert_eq!(r.evidence.every, Some(4));
@@ -1380,7 +1385,7 @@ fn ticks_of_a_notary_that_took_no_part_are_checked_too() {
 #[test]
 fn a_timestamp_is_counted_whether_or_not_a_tick_here_links_it() {
     let all: serde_json::Value =
-        serde_json::from_str(include_str!("../../../vectors/v2.json")).unwrap();
+        serde_json::from_str(include_str!("../../../vectors/v3.json")).unwrap();
     let sim = honest();
     let mut m = sim.manifest();
     let beacon = all["timestamps"]["beacon"]["json"].clone();
@@ -1485,9 +1490,10 @@ fn told(infos: &[&[u8]]) -> Sim {
     let after = last.block.time_ms + 5;
     let commit = Block::commit(pk, 3, after, last.id(), sim.sid, &[], &links, after);
     let id = commit.id();
-    sim.blocks.push(Signed::sign(commit, &sim.session));
+    sim.blocks.push(sim.sign(commit));
+    let told = sim.told(&id);
     for n in 0..2 {
-        let r = sim.notaries[n].receipt(id, after + 20);
+        let r = sim.notaries[n].receipt(told, after + 20);
         sim.blocks.push(r);
     }
     sim.head = id;
@@ -1653,4 +1659,83 @@ fn no_value_can_be_changed_unnoticed() {
         }
     }
     assert_eq!(passed, Vec::<String>::new());
+}
+
+// the standard session with every session block's signature and every receipt made for `told` of it instead
+fn retold(
+    sim: &Sim,
+    told: &dyn Fn(&Block) -> Hash32,
+    receipts: bool,
+    sigs: bool,
+) -> bundle::Manifest {
+    let mut m = sim.manifest();
+    let ours = |b: &Block| matches!(b.kind, kind::OPEN | kind::COMMIT | kind::CLOSE);
+    let blocks: Vec<Block> = m.blocks.iter().map(|s| s.block.clone()).collect();
+    for s in &mut m.blocks {
+        if sigs && ours(&s.block) {
+            s.sig = Some(sim.session.sign_id(&told(&s.block)));
+        }
+        if receipts && s.block.kind == kind::RECEIPT {
+            let was = s.block.link(rel::ENTRY).unwrap();
+            let of = |b: &&Block| ours(b) && b.told(sim.declared.version) == was;
+            let of = blocks.iter().find(of).unwrap();
+            let mut b = s.block.clone();
+            b.links.retain(|l| l.rel != rel::ENTRY);
+            b.links.push(Link::to(rel::ENTRY, told(of)));
+            let key = sim.notaries.iter().find(|n| n.pk() == b.author).unwrap();
+            let b = Block::new(b.kind, b.author, b.seq, b.time_ms, b.links, b.data);
+            *s = Signed::sign(b, &key.key);
+        }
+    }
+    m
+}
+
+#[test]
+fn a_session_is_held_to_the_form_it_declares() {
+    let sim = honest();
+    let ok = |m: &bundle::Manifest| report(&sim, m).ok;
+    // the blocks themselves signed, or receipted, in a session that says it only tells their hashes
+    assert!(!ok(&retold(&sim, &Block::id, false, true)));
+    assert!(!ok(&retold(&sim, &Block::id, true, false)));
+    // a hash told under another number, or by another session, is not this one's
+    let moved = |b: &Block| {
+        let mut other = b.clone();
+        other.seq += 1;
+        Entry::sign(&sim.session, other.seq, b.id()).id()
+    };
+    assert!(!ok(&retold(&sim, &moved, true, false)));
+    let stranger = Keypair::from_seed([9; 32]);
+    let foreign = |b: &Block| Entry::sign(&stranger, b.seq, b.id()).id();
+    assert!(!ok(&retold(&sim, &foreign, true, false)));
+}
+
+#[test]
+fn an_old_session_is_held_to_the_old_form() {
+    let v: serde_json::Value =
+        serde_json::from_str(include_str!("../../../vectors/v2.json")).unwrap();
+    let m: bundle::Manifest = serde_json::from_value(v["bundle"]["manifest"].clone()).unwrap();
+    let sim = honest();
+    let judged = |m: &bundle::Manifest| verify_with(m, &|_| None, &sim.policy()).ok;
+    assert!(judged(&m));
+    let mut newer = m.clone();
+    for s in &mut newer.blocks {
+        if matches!(s.block.kind, kind::OPEN | kind::COMMIT | kind::CLOSE) {
+            s.sig = Some(sim.session.sign_id(&s.block.told(SESSION_VERSION)));
+        }
+    }
+    assert!(!judged(&newer));
+}
+
+// A notary cannot tell a close from anything else, so it takes what comes after one.
+#[test]
+fn nothing_follows_a_close() {
+    let mut sim = honest();
+    let (at, end) = (T0 + 2900, sim.head);
+    sim.commit(at - 10, at, [at + 5, at + 6]);
+    assert!(!report(&sim, &sim.manifest()).ok);
+    let mut m = sim.manifest();
+    m.head = end;
+    assert!(!report(&sim, &m).ok);
+    sim.close(at + 20, [at + 25, at + 26]);
+    assert!(!report(&sim, &sim.manifest()).ok);
 }

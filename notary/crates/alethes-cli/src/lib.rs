@@ -127,28 +127,32 @@ struct Session<'a> {
 impl Session<'_> {
     // nothing here waits: each notary's connection sends, and re-sends, on its own
     fn send(&self, block: &Signed) {
+        let entry = block.entry().expect("session blocks are signed");
         for n in self.ns {
-            n.send(block);
+            n.send(entry);
         }
     }
 
-    async fn settle(&self, id: &Hash32, wait: Duration) -> Vec<Reply> {
-        let deadline = tokio::time::Instant::now() + wait;
-        futures_util::future::join_all(self.ns.iter().map(|n| n.settled(id, deadline))).await
+    async fn settle(&self, block: &Signed, wait: Duration) -> Vec<Reply> {
+        let (deadline, id) = (
+            tokio::time::Instant::now() + wait,
+            block.block.told(SESSION_VERSION),
+        );
+        futures_util::future::join_all(self.ns.iter().map(|n| n.settled(&id, deadline))).await
     }
 
     /// What a slot mixes in from the session's own chain: each notary's
     /// newest receipt, and the newest block any of them is for. Cut off from
     /// every notary, `unreceipted` is the newest block there is instead.
     fn held(&self, unreceipted: Option<Hash32>) -> Vec<Link> {
-        let newest: Vec<(usize, Signed)> =
+        let newest: Vec<(usize, Hash32, Signed)> =
             self.ns.iter().filter_map(|n| n.newest_receipt()).collect();
         let mut links: Vec<Link> = newest
             .iter()
-            .map(|(_, r)| Link::to(rel::RECEIPT, r.id()))
+            .map(|(_, _, r)| Link::to(rel::RECEIPT, r.id()))
             .collect();
-        let latest = newest.iter().max_by_key(|(at, _)| *at);
-        let receipted = latest.and_then(|(_, r)| r.block.link(rel::ENTRY));
+        let latest = newest.iter().max_by_key(|(at, ..)| *at);
+        let receipted = latest.map(|(_, block, _)| *block);
         links.extend(
             unreceipted
                 .or(receipted)
@@ -360,13 +364,13 @@ pub async fn run(cfg: &RunCfg) -> Result<Outcome> {
         .filter_map(|n| n.newest())
         .map(|t| t.id())
         .collect();
-    let open = Signed::sign(
+    let open = Signed::told(
         Block::open(
             pk,
             now_ms(),
             &open_ticks,
             &OpenData {
-                version: VERSION,
+                version: SESSION_VERSION,
                 mode: cfg.mode,
                 emitters: cfg.emitters,
                 slot_ms: cfg.slot_ms,
@@ -381,7 +385,7 @@ pub async fn run(cfg: &RunCfg) -> Result<Outcome> {
     let s = Session { ns: &ns, key };
     let mut notes = Vec::new();
     s.send(&open);
-    let opened = s.settle(&sid, DRAIN + DRAIN).await;
+    let opened = s.settle(&open, DRAIN + DRAIN).await;
     if !opened.iter().any(|r| matches!(r, Reply::Receipt(_))) {
         let why = opened.iter().find_map(|r| match r {
             Reply::Refused(why) => Some(why.clone()),
@@ -587,7 +591,7 @@ pub async fn run(cfg: &RunCfg) -> Result<Outcome> {
                 Media::Rendering(task) => task.await.context("render task")??,
             };
             let raw: Vec<Link> = parts.iter().map(|p| p.link()).collect();
-            let commit = Signed::sign(
+            let commit = Signed::told(
                 Block::commit(
                     pk,
                     job.index as u64 + 1,
@@ -664,10 +668,10 @@ pub async fn run(cfg: &RunCfg) -> Result<Outcome> {
                 links,
                 old.data.clone(),
             );
-            let alt = Signed::sign(block, &s.key);
+            let alt = Signed::told(block, &s.key);
             if i == 1 {
                 s.send(&alt);
-                notes.push(match s.settle(&alt.id(), DRAIN).await.swap_remove(0) {
+                notes.push(match s.settle(&alt, DRAIN).await.swap_remove(0) {
                     Reply::Receipt(_) => "notary ACCEPTED the forked commit".into(),
                     Reply::Refused(e) => format!("notary refused the forked commit: {e}"),
                     Reply::Pending => "no notary answered for the forked commit".into(),
@@ -681,13 +685,13 @@ pub async fn run(cfg: &RunCfg) -> Result<Outcome> {
     if attack == Some(Attack::LateClose) {
         tokio::time::sleep(Duration::from_millis(cfg.attack_ms)).await;
     }
-    let close = Signed::sign(
+    let close = Signed::told(
         Block::close(pk, commits.len() as u64 + 1, now_ms(), prev, sid),
         &s.key,
     );
     // the close is last in every queue, so its answer means everything before it was answered
     s.send(&close);
-    let closed = s.settle(&close.id(), DRAIN).await;
+    let closed = s.settle(&close, DRAIN).await;
     for (n, reply) in ns.iter().zip(&closed) {
         match reply {
             Reply::Receipt(_) => {}
@@ -776,7 +780,7 @@ pub async fn run(cfg: &RunCfg) -> Result<Outcome> {
             for (i, seq) in [(1, b), (2, a)] {
                 let mut block = commits[i].block.clone();
                 block.seq = seq;
-                commits[i] = Signed::sign(block, &s.key);
+                commits[i] = Signed::told(block, &s.key);
             }
         }
         Some(Attack::TamperMedia) => {
@@ -791,7 +795,8 @@ pub async fn run(cfg: &RunCfg) -> Result<Outcome> {
             std::fs::write(&path, data)?;
         }
         Some(Attack::ForgedReceipt) => {
-            let commit_ids: Vec<Hash32> = commits.iter().map(|cm| cm.id()).collect();
+            let told = |cm: &Signed| cm.block.told(SESSION_VERSION);
+            let commit_ids: Vec<Hash32> = commits.iter().map(told).collect();
             for r in receipts.iter_mut().filter(|r| {
                 r.block
                     .link(rel::ENTRY)
@@ -917,14 +922,14 @@ mod tests {
         let text = String::from_utf8(serde_json::to_vec(&body).unwrap()).unwrap();
         let want = concat!(
             r#"{"index":0,"mode":2,"#,
-            r#""session":"0ce90a7ae6a914a627319dc638c004d85c2eebb720e1889ecf8612ccc6af7629","#,
-            r#""slots":[{"index":0,"qr":"BTUQU6QAAAABF6J7U523ZRRP","rgb":[0,228,248],"#,
-            r#""rgb2":[184,210,248],"shown":["BTUQU6QAAAABF6J7U523ZRRP",null],"symbol":0,"#,
-            r#""t_ms":1700000000700,"torch_level":0.1},"#,
-            r#"{"index":1,"qr":"BTUQU6QAAAA4NJI5X7LXZBLQ","rgb":[216,207,184],"#,
+            r#""session":"3ad20d693d95e79fcea827bba63f1813ef2c41f16604e2d55d73f63f8216d63e","#,
+            r#""slots":[{"index":0,"qr":"HLJA22IAAAADAYM5QLV7OEMO","rgb":[184,210,248],"#,
+            r#""rgb2":[248,198,72],"shown":["HLJA22IAAAADAYM5QLV7OEMO",null],"symbol":0,"#,
+            r#""t_ms":1700000000700,"torch_level":0.0},"#,
+            r#"{"index":1,"qr":"HLJA22IAAAAXLLCY6M67TZ4H","rgb":[0,228,248],"#,
             r#""rgb2":[216,207,184],"#,
-            r#""shown":["BTUQU6QAAAABF6J7U523ZRRP","BTUQU6QAAAA4NJI5X7LXZBLQ"],"symbol":1,"#,
-            r#""t_ms":1700000001200,"torch_level":0.0}],"#,
+            r#""shown":["HLJA22IAAAADAYM5QLV7OEMO","HLJA22IAAAAXLLCY6M67TZ4H"],"symbol":1,"#,
+            r#""t_ms":1700000001200,"torch_level":0.2}],"#,
             r#""t0_ms":1000,"t_end_ms":3000,"t_start_ms":2000,"wrong":false}"#
         );
         assert_eq!(text, want);
