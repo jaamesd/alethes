@@ -365,22 +365,56 @@ def of_face(B, x):
     return (d @ way > -0.04) & (d @ up < 0.05) | (B.share(B.tree, x)[0][:, [q.startswith(FACE) for q in B.names]].sum(1) > 0.25)
 
 
-def at_rest(B, old, new, head):
-    """The pieces of the old head where the new skeleton has them at rest, in the middle of five moments, and their colours"""
+def five(old, new):
+    """Moments at which the head was filmed, spread over the recording: of the old scene, and the skeleton's"""
     (a, _), (b, _) = old, new
-    pa, T, t = split(*old)[1][head], np.array(b["nodes"]["times"]), np.array(a["t"])
-    pa, seen, f0 = pa[pa[:, 9] > 90], np.flatnonzero(np.array(b["person_seen"]) > 0.5), b["unit_m"]
-    if len(pa) < 100 or not len(seen):
+    T, t, seen = np.array(b["nodes"]["times"]), np.array(a["t"]), np.flatnonzero(np.array(b["person_seen"]) > 0.5)
+    I = [int(np.abs(T - t[j]).argmin()) for j in (seen[np.linspace(0, len(seen) - 1, 5).astype(int)] if len(seen) else ())]
+    return [(int(np.abs(t - T[i]).argmin()), i) for i in I]
+
+
+def at_rest(B, old, new, head):
+    """The solid pieces of the old head where the new skeleton has them at rest, in the middle of five moments, and their colours"""
+    pa, when = split(*old)[1][head], five(old, new)
+    pa = pa[pa[:, 9] > 90]
+    if len(pa) < 100 or not when:
         return np.zeros((0, 3)), np.zeros((0, 3))
-    y = []
-    for j in seen[np.linspace(0, len(seen) - 1, 5).astype(int)]:
-        i = int(np.abs(T - t[j]).argmin())
-        y.append(B.back(posed(pa, a, int(np.abs(t - T[i]).argmin())) * f0, i)[0])
-    return np.median(y, 0), pa[:, 14:17].astype(float)
+    return np.median([B.back(posed(pa, old[0], j) * new[0]["unit_m"], i)[0] for j, i in when], 0), pa[:, 14:17].astype(float)
+
+
+def on_head(B, old, new, head, rows, p, whose):
+    """The other way: pieces given at rest (`rows` of the body, in its box `p`) as pieces of the old head, each moving and lit as the solid piece `whose` of it.
+    The head is turned by a fit of its own, and what goes by the skeleton is left behind where the two differ. Gives rows and their places"""
+    from scipy.spatial.transform import Rotation as Ro
+
+    a, f0 = old[0], new[0]["unit_m"]
+    pa = split(*old)[1][head]
+    out = pa[pa[:, 9] > 90][whose].copy()
+    x, f = places(rows, p) * f0, out[:, 17].astype(float)[:, None, None] / 255
+    b = out[:, 18 : 18 + 3 * a["shapes"]].copy().view(np.int8).reshape(len(out), a["shapes"], 3) / 127 * a["person"]["reach"]
+    W, own, y, turn = B.share(B.tree, x)[0], turned_all(rows[:, 10:14].copy().view(np.int8)), [], 0
+    for j, i in five(old, new):
+        z, q = B.forth(W, x, i)
+        M = (1 - f) * turned(a["qh"][j]) + f * turned(a["qt"][j])
+        c = (1 - f[..., 0]) * np.array(a["th"][j]) + f[..., 0] * np.array(a["tt"][j])
+        y.append(np.linalg.solve(M, (z / f0 - c)[..., None])[..., 0] - np.einsum("a,nak->nk", np.array(a["coef"][j]), b))
+        turn = turn + np.linalg.solve(M, turned_all(q) @ own)
+    u, _, v = np.linalg.svd(turn)
+    u[:, :, 2] *= np.sign(np.linalg.det(u @ v))[:, None]
+    out[:, 6:10], out[:, 14:17] = rows[:, 6:10], rows[:, 14:17]
+    out[:, 10:14] = (Ro.from_matrix(u @ v).as_quat()[:, [3, 0, 1, 2]] * 127).round().astype(np.int8).view(np.uint8)
+    out[:, -2:] = 0  # filmed from no side
+    return out, np.median(y, 0)
+
+
+def turned_all(q):
+    from scipy.spatial.transform import Rotation as Ro
+
+    return Ro.from_quat(np.asarray(q, float)[:, [1, 2, 3, 0]]).as_matrix()
 
 
 def healed(B, rows, p, unit, phone=None, head=None, reach=0.07, step=0.004, bare=0.006):
-    """Rows for the skin no picture showed, where filmed skin is not far, or an arm was filmed on both sides of the gap: one filmed from one side alone is a row of flakes from the other.
+    """Rows for the skin no picture showed, and for each the piece of the head nearest to it, or -1 where one of the body is nearer. Filled is where filmed skin is not far, or an arm was filmed on both sides of the gap: one filmed from one side alone is a row of flakes from the other.
     Each lies on the skeleton's skin, as far off it as the clothes beside it do, in the colours beside it, and is there whenever its neighbours are.
     `phone`: poses.npz and the way of holding at every instant, for what in_phone() leaves out"""
     from lay import sample
@@ -390,7 +424,7 @@ def healed(B, rows, p, unit, phone=None, head=None, reach=0.07, step=0.004, bare
     x, tone, bits = places(rows, p) * unit, rows[:, 14:17].astype(float), rows[:, 17]
     J = np.flatnonzero((rows[:, 9] > 90) & (bits > 0))
     if len(J) < 200:
-        return rows[:0]
+        return rows[:0], J[:0]
     if head is not None and len(head[0]):  # the head fitted by itself, which is there whenever the person is
         J = np.r_[J, len(x) + np.arange(len(head[0]))]
         x, tone, bits = np.r_[x, head[0]], np.r_[tone, head[1]], np.r_[bits, np.full(len(head[0]), 255, np.uint8)]
@@ -430,14 +464,14 @@ def healed(B, rows, p, unit, phone=None, head=None, reach=0.07, step=0.004, bare
         if there.tobytes() not in done:
             _, along, near = about(j)
             gap = between(x[J][there > 1], own_part[there > 1], at, part)
-            ok = (along.min(1) > bare) & ((near < reach) | gap)
+            ok = (along.min(1) > bare) & ((near < reach) | gap | (part >= 3) & (near < 1))  # a head is closed all round
             value = np.zeros(len(at), np.uint8)
             value[ok] = np.where(gap[ok], 3, there[nearest(j, at[ok], part[ok])])
             done[there.tobytes()] = value
         show |= done[there.tobytes()] << 2 * hold
     ok = show > 0
     if not ok.any():
-        return rows[:0]
+        return rows[:0], J[:0]
     at, n, part, show = at[ok], n[ok], part[ok], show[ok]
     up, along, near = about(np.arange(len(J)))
     g = np.exp(-0.5 * (along / np.maximum(0.6 * near, 0.006)[:, None]) ** 2) + 1e-12
@@ -463,8 +497,9 @@ def healed(B, rows, p, unit, phone=None, head=None, reach=0.07, step=0.004, bare
     out[:, 10:14] = (turn * 127).round().astype(np.int8).view(np.uint8)
     out[:, 14:17] = usual(x[J], tone[J], own_part, at[ok], part[ok]).round()
     out[:, 17] = show[ok]
-    out[:, 18:20] = np.r_[rows[:, 18:20], np.zeros((len(x) - len(rows), 2), np.uint8)][J][nearest(np.arange(len(J)), at[ok], part[ok])]
-    return out
+    whose = J[nearest(np.arange(len(J)), at[ok], part[ok])]
+    out[:, 18:20] = np.r_[rows[:, 18:20], np.zeros((len(x) - len(rows), 2), np.uint8)][whose]
+    return out, np.maximum(whose - len(rows), -1)
 
 
 if __name__ == "__main__":
@@ -490,12 +525,29 @@ if __name__ == "__main__":
         rows = boxed(rows, s["body"], low, high)
         s["body"] |= dict(low=low.tolist(), high=high.tolist())
         held = np.array(s["nodes"]["hold"])[np.abs(np.load(w + "/times.npz")["t"][:, None] - np.array(s["nodes"]["times"])).argmin(1)]
-        more = healed(B, rows[:n], s["body"], s["unit_m"], (np.load(w + "/poses.npz"), held), at_rest(B, *two, head) if head.any() else None)
-        paths = data[b + b % 2 :]
-        data = data[:a] + rows.tobytes() + more.tobytes()
+        more, whose = healed(B, rows[:n], s["body"], s["unit_m"], (np.load(w + "/poses.npz"), held), at_rest(B, *two, head) if head.any() else None)
+        paths, front = data[b + b % 2 :], data[:a]
+        # what lay under the old head to close it goes with it too
+        rest, under = at_rest(B, *two, head)[0], rows[n:]
+        if len(rest) and len(under):
+            from scipy.spatial import cKDTree
+
+            near = cKDTree(rest).query(places(under, s["body"]) * s["unit_m"])[1]
+            rows, more, whose = rows[:n], np.r_[under, more], np.r_[near, whose]
+            s["body"] |= dict(count=n, back=0)
+        hair = whose >= 0
+        if hair.any():
+            p, first = s["person"], s["room"]["count"] * s["room"]["size"]
+            add, x = on_head(B, *two, head, more[hair], s["body"], whose[hair])
+            kept, more = np.frombuffer(data[first:a], np.uint8).reshape(-1, p["size"]), more[~hair]
+            low, high = np.minimum(p["low"], x.min(0)), np.maximum(p["high"], x.max(0))
+            add[:, :6] = ((x - low) / (high - low) * 65535).round().clip(0, 65535).astype("<u2").view(np.uint8).reshape(-1, 6)
+            front = data[:first] + boxed(kept, p, low, high).tobytes() + add.tobytes()
+            s["person"] = p | dict(count=len(kept) + len(add), low=low.tolist(), high=high.tolist(), back=len(add))
+        data = front + rows.tobytes() + more.tobytes()
         data += b"\0" * (len(data) % 2) + paths
         s["body"] |= dict(count=s["body"]["count"] + len(more), back=s["body"].get("back", 0) + len(more))
-        print("skin no picture showed, filled from beside it", len(more))
+        print("skin no picture showed, filled from beside it", len(more), "and on the head", int(hair.sum()))
         print("patches left floating, hidden for each way of holding", gone.sum(0).tolist())
     if room == "fit" and (s.get("glass") or s.get("mirror") or s.get("wall")):
         import cv2

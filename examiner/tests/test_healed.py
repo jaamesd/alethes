@@ -6,7 +6,7 @@ import numpy as np
 
 from scene.bodyfit import inside, visible
 from scene.hands import clear
-from scene.join import boxed, healed, in_phone, of_face, places
+from scene.join import boxed, healed, in_phone, of_face, on_head, places, posed
 from scene.skin import Body
 
 rng = np.random.default_rng(0)
@@ -58,7 +58,7 @@ rows[:, 9], rows[:, 17] = 255, 3
 rows[:, 14:17] = np.array([[200, 100, 40], [180, 140, 130], [90, 90, 90]])[own[seen]]
 rim = (own[seen] == 1) & (v[seen][:, 2] < 0.012) & (rng.random(seen.sum()) < 0.5)
 rows[rim, 14:17] = 230  # its outermost pieces have the wall's colour
-new = healed(B, rows, p, 1.0)
+new = healed(B, rows, p, 1.0)[0]
 x = places(new, p)
 arm = x[:, 0] > 0.15
 near = np.linalg.norm(v[(own == 1) & ~seen][:, None] - x[arm][None], axis=2).min(1)
@@ -70,21 +70,21 @@ check("the trunk has the shirt's", np.abs(new[~arm & (x[:, 1] < 0.2), 14:17].ast
 check("the head is let be", not (x[:, 1] > 0.28).any())
 sleeve = (own[seen] == 1) & (v[seen][:, 0] < 0.28)  # and of the bare part next to it far more was filmed
 rows[sleeve, 14:17], rows[sleeve & (rng.random(len(rows)) < 0.8), 9] = [200, 100, 40], 0
-worn = healed(B, rows, p, 1.0)
+worn = healed(B, rows, p, 1.0)[0]
 x = places(worn, p)
 check("a sleeve goes round the arm", np.abs(worn[(x[:, 0] > 0.18) & (x[:, 0] < 0.26), 14:17].astype(int) - [200, 100, 40]).max() < 12 and np.abs(worn[x[:, 0] > 0.31, 14:17].astype(int) - [180, 140, 130]).max() < 12)
 ends = (v[seen][:, 0] < 0.2) | (v[seen][:, 0] > 0.42)
 hidden = rows.copy()
 hidden[(own[seen] == 1) & ~ends, 9] = 0
-x = places(healed(B, hidden, p, 1.0, reach=0.03), p)
+x = places(healed(B, hidden, p, 1.0, reach=0.03)[0], p)
 check("an arm filmed at both ends is whole", np.histogram(x[:, 0], np.arange(0.2, 0.42, 0.02))[0].min() > 20)
 hidden[(own[seen] == 1) & (v[seen][:, 0] > 0.2), 9] = 0
-x = places(healed(B, hidden, p, 1.0, reach=0.03), p)
+x = places(healed(B, hidden, p, 1.0, reach=0.03)[0], p)
 check("one filmed at the shoulder alone gets no more than its neighbourhood", (x[:, 0] > 0.17).any() and x[:, 0].max() < 0.24)
 other = rows.copy()
 other[own[seen] == 1, 9] = 255
 other[:, 17] = np.where((own[seen] == 1) & ~ends, 3, 3 + 12)  # held the second way, the middle of the arm was not filmed
-worn = healed(B, other, p, 1.0)
+worn = healed(B, other, p, 1.0)[0]
 x = places(worn, p)
 mid = (x[:, 0] > 0.22) & (x[:, 0] < 0.4)
 check("and so for each way the phone is held", ((worn[mid, 17] >> 2 & 3) == 3).all() and (worn[mid, 17] == 15).any() and not (worn[:, 17] >> 4).any())
@@ -92,7 +92,7 @@ check("and so for each way the phone is held", ((worn[mid, 17] >> 2 & 3) == 3).a
 from scipy.spatial import cKDTree
 
 other[:, 17] = np.where((own[seen] == 1) & ~ends, 3, 3 + 12)
-worn, whole = healed(B, other, p, 1.0), v[(own == 1) & (v[:, 0] > 0.24) & (v[:, 0] < 0.38)]
+worn, whole = healed(B, other, p, 1.0)[0], v[(own == 1) & (v[:, 0] > 0.24) & (v[:, 0] < 0.38)]
 second = np.r_[places(worn, p)[(worn[:, 17] >> 2 & 3) > 0], places(other, p)[(other[:, 17] >> 2 & 3) > 0]]
 far = cKDTree(second).query(whole)[0]
 check("held the second way there is skin all round the gap, also where it was filmed only the first way", (far < 0.012).mean() > 0.97)
@@ -101,7 +101,7 @@ apart[own[seen] == 1, 9] = 0
 apart[(own[seen] == 1) & ends, 9] = 255
 high = v[seen][:, 0] > 0.3
 apart[:, 17] = np.where(own[seen] == 0, 15, np.where(high, 12, 3))  # one end filmed the first way, the other the second
-got = healed(B, apart, p, 1.0, reach=0.03)
+got = healed(B, apart, p, 1.0, reach=0.03)[0]
 x = places(got, p)
 check("a gap whose ends were filmed in different holds is not bridged", not ((x[:, 0] > 0.27) & (x[:, 0] < 0.35)).any())
 few = other.copy()
@@ -110,17 +110,17 @@ for side in (v[seen][:, 0] < 0.24, v[seen][:, 0] > 0.38):
     few[np.flatnonzero((own[seen] == 1) & side)[:50], 9] = 255
 few[own[seen] != 1, 17] = 3
 few[own[seen] == 1, 17] = 15  # the second way, the arm's two ends are all there is
-got = healed(B, few, p, 1.0)
+got = healed(B, few, p, 1.0)[0]
 x = places(got[(got[:, 17] >> 2 & 3) > 0], p)
 check("a hold with few pieces is filled like any other", ((x[:, 0] > 0.26) & (x[:, 0] < 0.36)).sum() > 300)
 lone = rows.copy()
 lone[own[seen] == 1, 9] = 0
 lone[np.flatnonzero(own[seen] == 1)[0], 9] = 255
-check("a limb of which one piece was filmed ends nothing", len(healed(B, lone, p, 1.0)) > 0)
+check("a limb of which one piece was filmed ends nothing", len(healed(B, lone, p, 1.0)[0]) > 0)
 
 rows[own[seen] == 1, 9] = 255
 rows[own[seen] == 1, 17] = 1
-check("it is there whenever its limb is", (healed(B, rows, p, 1.0)[arm, 17] == 1).all())
+check("it is there whenever its limb is", (healed(B, rows, p, 1.0)[0][arm, 17] == 1).all())
 low, high = np.array(p["low"]) - 0.4, np.array(p["high"]) + 0.7
 check("in a larger box the pieces are where they were", np.abs(places(boxed(rows, p, low, high), dict(low=low, high=high)) - places(rows, p)).max() < 1e-4)
 seen_, way = np.full((1, 24), 20), (np.arange(24) >= 12).astype(int)
@@ -146,7 +146,7 @@ v, own = np.concatenate([p[0] for p in parts]), np.concatenate([p[2] for p in pa
 f = np.concatenate([p[1] + sum(len(q[0]) for q in parts[:k]) for k, p in enumerate(parts)])
 with tempfile.TemporaryDirectory() as d:
     at = os.path.join(d, "body.npz")
-    np.savez(at, turn=np.tile(np.eye(3), (2, 4, 1, 1)), move=np.zeros((2, 4, 3)), rest=v, weights=np.ones((len(v), 1)), bones=own[:, None], faces=f, names=np.array(names))
+    np.savez(at, turn=np.tile(np.eye(3), (20, 4, 1, 1)), move=np.zeros((20, 4, 3)), rest=v, weights=np.ones((len(v), 1)), bones=own[:, None], faces=f, names=np.array(names))
     B = Body(at)
 shirt = own == 0
 rows = np.zeros((shirt.sum(), 20), np.uint8)
@@ -154,10 +154,32 @@ rows[:, :6] = ((v[shirt] + 1) / 2 * 65535).round().astype("<u2").view(np.uint8).
 rows[:, 9], rows[:, 17], rows[:, 14:17] = 255, 3, [200, 100, 40]
 filmed = ((own == 1) | (own == 2)) & (v[:, 2] > 0.03)  # from the front; the face itself 3 cm further back than the skeleton's
 head = v[filmed] - [0, 0, 0.03] * (own[filmed] == 2)[:, None], np.where((own[filmed] == 1)[:, None], [180, 140, 130], [20, 20, 20]).astype(float)
-got = healed(B, rows, p, 1.0, head=head)
+got = healed(B, rows, p, 1.0, head=head)[0]
 x = places(got, p)
 check("nothing is put on the face", not ((x[:, 1] > 0.31) & (x[:, 1] < 0.46) & (x[:, 2] > 0.05)).any() and of_face(B, np.array([[0, 0.4, 0.09]])).all())
 hair, neck = (x[:, 1] > 0.33) & (x[:, 2] < 0), (x[:, 1] > 0.24) & (x[:, 1] < 0.27)
 check("the hair goes on behind, in its colour", hair.sum() > 300 and np.abs(got[hair, 14:17].astype(int) - 20).max() < 12)
 check("the neck has the neck's colour, not the shirt's", neck.sum() > 50 and np.abs(got[neck, 14:17].astype(int) - [180, 140, 130]).max() < 12)
+shapes, many = 3, 150
+pa = np.zeros((many, 18 + 3 * shapes + 3 + 2), np.uint8)
+there = rng.uniform(-0.4, 0.4, (many, 3))
+pa[:, :6] = ((there + 1) / 2 * 65535).round().astype("<u2").view(np.uint8).reshape(-1, 6)
+pa[:, 9], pa[:, 14:17], pa[:, 18 : 18 + 3 * shapes] = 255, 20, rng.integers(-60, 60, (many, 3 * shapes)).astype(np.int8).view(np.uint8)
+pa[:, 17] = rng.choice([0, 0, 120], many)
+turn_ = lambda deg: [float(np.cos(np.radians(deg / 2))), 0.0, float(np.sin(np.radians(deg / 2))), 0.0]
+time = [k / 10 for k in range(20)]
+old = dict(t=time, unit_m=1.0, shapes=shapes, room=dict(count=0, size=20), person=dict(count=many, size=pa.shape[1], reach=0.1, **p))
+old |= dict(coef=rng.uniform(-0.3, 0.3, (20, shapes)).tolist(), qh=[turn_(0)] * 10 + [turn_(40)] * 10, th=[[0.1, 0, 0]] * 20, qt=[turn_(0)] * 20, tt=[[0.1, 0, 0.0]] * 20)
+new_ = dict(unit_m=1.0, person_seen=[1] * 10 + [0] * 10, nodes=dict(times=time))
+whose = rng.integers(0, many, len(got))
+rows_, x = on_head(B, (old, pa.tobytes()), (new_, b""), np.ones(many, bool), got, p, whose)
+old["person"] |= dict(low=(low := x.min(0)).tolist(), high=(high := x.max(0)).tolist())
+rows_[:, :6] = ((x - low) / (high - low) * 65535).round().astype("<u2").view(np.uint8).reshape(-1, 6)
+near = np.linalg.norm(posed(rows_, old, 4) - places(got, p), axis=1)
+check("what is filled in on the head lies where the skeleton has it while the head is filmed", np.percentile(near, 90) < 0.03 and rows_.shape[1] == pa.shape[1])
+one, solid = pa[whose], dict(old, person=dict(old["person"], **p))
+free = one[:, 17] == 0
+still = dict(old, coef=[[0.0] * shapes] * 20), dict(solid, coef=[[0.0] * shapes] * 20)
+apart_ = [np.linalg.norm(posed(rows_, still[0], j) - posed(one, still[1], j), axis=1)[free] for j in (4, 15)]
+check("and turns with the head where the skeleton does not", np.abs(apart_[0] - apart_[1]).max() < 1e-3)
 assert not bad

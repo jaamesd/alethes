@@ -785,6 +785,8 @@ room, 18.5 to 20.1 for the hand and 16.5 to 17.6 for the person. The head there 
 **A sleeve as wide behind as in front.** Circles through what was filmed of an arm, 2 cm at a time, to lay the missing skin on. On a made-up sleeve the outline was off by 2 px and not 10. On filmed arms, with 50 degrees of them hidden and
 held against what was filled in, it was no better: typically 3.9 mm off against 3.1 in one clip, 2.8 against 3.3 in another, and the worst tenth 9.9 and 12.1 against 9.0 and 9.7. Dropped.
 
+**Filled hair carried by the skeleton.** As the phone was lowered at the end of R3 the skeleton's head turned less than the fitted one, and the hair filled in behind it hung beside the face as a loop. No score showed it: the phone's cameras do not see what is filled in. It goes by the nearest solid piece of the fitted head now.
+
 ## A reflection half as bright as filmed
 
 The page drew the room in the glass dark and hazy in one clip. Neither the light nor the glass was at fault: about 215 pieces beside the camera, far outside its picture, were smeared across all of it, up to

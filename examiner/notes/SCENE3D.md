@@ -51,7 +51,7 @@ The phone has a camera on each side, so in front of a mirror nearly every instan
    (Apache-2.0), and `glassmap` a flat mirror.
    A piece that hardly coloured any picture, under the skin or behind a limb, has whatever colour the training left it: `net` counts how many pixels each
    piece coloured (`shown`), and below 0.08 a picture for each square millimetre it takes the colour of the seen pieces next to it. From the side one looks
-   between the strands of the older head, so the new one's hair and ears stand behind it there (`body.back`, last in the file): only what lies under the older
+   between the strands of the older head, so the new one's hair and ears stand behind it there (`person.back`, last among the head's pieces): only what lies under the older
    head or beside it, and nothing paler than its surroundings. The two phone views do not draw them.
 
 `seen.py` scores the scene as the viewer draws it, at instants whose colours no step learned (`split.py`: every eighth, for both cameras and every step). Nothing is fitted to such a
@@ -120,8 +120,8 @@ other half by under 2.5 px. Before, only what was followed on the wall beside it
    the camera's exposure, which is taken off the person too, so what stays is the light that fell on them. Every eighth frame is kept out of the fit for the score, so its movement and
    light come from the frames around it. Seen through one of the phone's own cameras the glass is as bright as it was filmed: the room by a factor and a shift from its points filmed both ways (one factor alone is 25 to 60 % further off), the person by the light found in the fit, each with its tint. This holds for every mirror, with a wall found round it or not. Loose pieces near the phone's path and apart from the body go, and odd colours
    in the hair take the tone around them.
-9. **Joining** (`join`). Two things are made last, from the finished scene. Skin and hair that no picture showed are filled in (`healed`) within 7 cm of skin that was filmed, and along an arm between any two places that were, for each way the phone is held, but never on the face: it lies on the
-   skeleton's skin, takes the middle colour of the same limb at the same height, and is drawn only when one looks from beside, never through the phone's cameras. And
+9. **Joining** (`join`). Two things are made last, from the finished scene. Skin and hair that no picture showed are filled in (`healed`) within 7 cm of skin that was filmed, along an arm between any two places that were, and all round the head, for each way the phone is held, but never on the face: it lies on the
+   skeleton's skin, takes the middle colour of the same limb at the same height, and is drawn only when one looks from beside, never through the phone's cameras. On the head it moves with the head's own fit (`on_head`): by the skeleton it was left hanging beside the face wherever the two turned differently. And
    the light in the glass of the room, and of the body, is told by drawing each through it and holding that against the film (`inglass.py`), in place of the export's guess from its points.
 
 Frames whose depth is tied to the room paint the room. So do frames in which at least eight room points place the camera
