@@ -651,7 +651,7 @@ export async function openScene(canvas, base, told, signal) {
         if (part && within && led > 0 && back !== seen > 0) { // the lit LED, on the side with the lenses
           gl.uniform1f(on.glow, 1); gl.uniform1f(on.led, Math.min(1, 0.45 + 1.4 * led)); gl.uniform2f(on.reach, 34 * MM, 34 * MM); gl.uniform1f(on.z, deep_ - seen * THICK / 2);
           // 15.8 mm beside the main lens and 9.5 above it: measured from its reflection
-          gl.disable(gl.DEPTH_TEST); gl.uniform3fv(on.middle, back ? [-15.8 * MM, -9.5 * MM, 0] : [middle[0] - (WIDE / 2 - 29.8 * MM), middle[1] - (TALL / 2 - 23.1 * MM), 0]);
+          gl.disable(gl.DEPTH_TEST); gl.uniform3fv(on.middle, back ? [-15.8 * MM, -9.5 * MM, middle[2]] : [middle[0] - (WIDE / 2 - 29.8 * MM), middle[1] - (TALL / 2 - 23.1 * MM), middle[2]]);
           gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
           if (solid) gl.enable(gl.DEPTH_TEST);
         }

@@ -131,7 +131,6 @@ def cloud(x, c, most, cap):
 WHOLE = dict(np.load(src + "/dressed.npz")) if o["whole"] and BODY is not None and os.path.exists(src + "/dressed.npz") else None
 def on_arms():  # below the elbow a piece may be there in one way of holding the phone and not in another: hidden, an arm's place is only a guess
     a = np.zeros(o["person"], np.float32); a[:nP] = BODY.share(BODY.tree, Pe["means"][:nP].detach().cpu().numpy().astype(float))[0][:, [q.startswith(("lowerarm", "wrist", "finger", "metacarpal")) for q in BODY.names]].sum(1) > .5; return X(a)
-MAY = torch.ones((o["person"], S), device=dev)  # whether a piece may be seen at all in each way of holding
 SHOWN = np.ones((S, 2), bool)  # whether a hand, left and right, was in view at all in each way of holding the phone
 if BODY is not None and os.path.exists(src + "/hands.npz"):
     h_, g_ = np.load(src + "/hands.npz"), np.load(src + "/body.npz")
@@ -150,6 +149,7 @@ def unseen():  # what is above the elbow is always there; a hand that no picture
     a = Pe["logit_opac"][:nP]; hid = MAY[:nP].amin(1) < 1; a[hid] = a[hid].clamp(max=5.); a[MAY[:nP].amax(1) < 1] = -9.  # else a hidden piece grows ever denser until it shows
 if WHOLE is not None: px, pc, px_all, ph_ = WHOLE["x"].astype(float), WHOLE["c"], WHOLE["x"], np.zeros(len(WHOLE["x"]), int)
 o["person"] = max(o["person"], len(px)); Rm, nR = cloud(rx, rc, o["room"], .03); Pe, nP = cloud(px, pc, o["person"], .008); sg = np.zeros((o["person"], S)); at = np.stack([cKDTree(px_all[ph_ == h]).query(px, distance_upper_bound=.02)[0] < .02 if (ph_ == h).sum() > .1 * len(ph_) else np.ones(len(px), bool) for h in range(S)], 1)
+MAY = torch.ones((o["person"], S), device=dev)  # whether a piece may be seen at all in each way of holding
 if WHOLE is not None:
     with torch.no_grad():
         for k_, v_ in dict(quats=WHOLE["q"], log_scales=np.log(WHOLE["s"].clip(3e-4, .02)), logit_opac=np.log(WHOLE["a"].clip(.01, .99) / (1 - WHOLE["a"].clip(.01, .99)))).items(): Pe[k_][:nP] = X(v_)

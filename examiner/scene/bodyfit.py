@@ -73,7 +73,8 @@ def before_it(V, hands, phone, hold, h, side, middle):
             x = eye[:2] - ray[:, :2] * (eye[2] / ray[:, 2])[:, None]
         on = (np.abs(x - middle) < np.array(HALF) - 0.004).all(1) & (s[p] > 2)
         told[int(eye[2] > 0)] = np.r_[told[int(eye[2] > 0)], np.where(on, shows[p], 0)[None]]
-    out = int((told[1] != 0).sum() > (told[0] != 0).sum())
+    enough = [((t != 0).sum(0) >= 5).sum() * 10**6 + (t != 0).sum() for t in told]  # the side that can tell of more points, then the one that says more
+    out = int(enough[1] > enough[0])
     t = told[out]
     many = (t != 0).sum(0)
     mean = t.sum(0) / np.maximum(many, 1)

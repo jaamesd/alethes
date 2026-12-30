@@ -155,7 +155,7 @@ def off_the_phone(off=.003, far=50, rounds=4):
     N, Z = np.load(src + "/body.npz", allow_pickle=True), np.load(w + "/poses.npz")
     if "grip_low" not in N.files: return
     B_ = Body(src + "/body.npz"); names = [str(a) for a in B_.names]; own = B_.share(B_.tree, P["means"])[0].argmax(1); way = np.asarray(q["hold_of"]); known = Z["seen"].max(0) >= 12
-    a_ = 1 / (1 + np.exp(-P["logit_opac"][:, None] - P["seg"])); mid = np.array(MIDDLE.get(str(Z["cams"][0]), (0., 0.))); before, sense = P["means"].copy(), np.zeros(len(own)); ways = []
+    a_ = 1 / (1 + np.exp(-P["logit_opac"][:, None] - P["seg"])); mid = np.array(MIDDLE.get(str(Z["cams"][0]), (0., 0.))); before = P["means"].copy(); ways = []
     for h, side in enumerate(N["grip_side"]):
         I = np.flatnonzero((way == h) & known); I = I[:: max(1, len(I) // 24)]
         if not side or len(I) < 5: continue
@@ -165,19 +165,25 @@ def off_the_phone(off=.003, far=50, rounds=4):
         lo_, hi_ = np.where(lo_ > 0, lo_ - SKIN + off, -9.), np.where(hi_ < 0, hi_ + SKIN - off, 9.)  # told to lie on it; how far off a finger may be is no reason to move it
         J = np.flatnonzero(((lo_ > -1) | (hi_ < 1)) & (a_[:, min(h, a_.shape[1] - 1)] >= .5 * a_.max(1)))
         if len(J): ways.append((I, J, lo_[J], hi_[J]))
-    for _ in range(rounds):  # a piece that was moved goes with the nodes nearest to it now, on the page too
-        need, step = np.zeros(len(own)), np.zeros((len(own), 3))
+    def asked(first=None):  # how far each piece has to go and which way in the person at rest, in the way of holding that asks most of it; never back from its first way
+        need, to = np.zeros(len(own)), np.zeros((len(own), 3))
         for I, J, lo_, hi_ in ways:
             x = np.array([(bent(i, J=J) - Z["C"][0][i]) @ Z["R"][0][i] for i in I]); over = (np.abs(x[..., :2] - mid) < np.array(HALF) + .004).all(2); ok = over.sum(0) >= max(2, .1 * len(I)); J, lo_, hi_ = J[ok], lo_[ok], hi_[ok]
             if not len(J): continue
             least, most = np.nanpercentile(np.where(over[:, ok], x[:, ok, 2], np.nan), [100 - far, far], 0); up = np.maximum(lo_ - least, 0) - np.maximum(most - hi_, 0)
-            ok = (np.abs(up) > np.maximum(np.abs(need[J]), 2e-4)) & (up * sense[J] >= 0); J, up = J[ok], up[ok].clip(-.05, .05); i = I[len(I) // 2]
-            back = bent(i, up[:, None] * Z["R"][0][i][:, 2], J); need[J] = up; step[J] = back / np.maximum(np.linalg.norm(back, axis=1, keepdims=True), 1e-9) * np.abs(up)[:, None]
-        J = np.flatnonzero(need)
+            unit_ = lambda v: v / np.maximum(np.linalg.norm(v, axis=1, keepdims=True), 1e-9)
+            out = np.sign(up)[:, None] * unit_(sum(unit_(bent(i, np.broadcast_to(Z["R"][0][i][:, 2], (len(J), 3)), J)) * on[:, None] for i, on in zip(I, over[:, ok])))
+            ok = np.abs(up) > np.maximum(need[J], 2e-4)
+            if first is not None: ok &= (out * first[J]).sum(1) >= 0
+            need[J[ok]], to[J[ok]] = np.abs(up[ok]), out[ok]
+        return need, to
+    first = np.zeros((len(own), 3))
+    for _ in range(rounds):  # a piece that was moved goes with the nodes nearest to it now, on the page too
+        need, to = asked(first); J = np.flatnonzero(need)
         if not len(J): break
-        sense[J] = np.sign(need[J]); P["means"][J] += step[J]; hold[J] = cKDTree(node).query(P["means"][J], hold.shape[1])[1]
-    far_ = np.linalg.norm(P["means"] - before, axis=1); J = far_ > 0
-    print("pieces of fingers brought to the phone's surface", int(J.sum()), "mostly by mm", round(1000 * float(np.median(far_[J])), 1) if J.any() else 0, "still to go", int((need != 0).sum()) if ways else 0)
+        first[J] = np.where(first[J].any(1, keepdims=True), first[J], to[J]); P["means"][J] += to[J] * need[J, None].clip(0, .05); hold[J] = cKDTree(node).query(P["means"][J], hold.shape[1])[1]
+    far_ = np.linalg.norm(P["means"] - before, axis=1); J = far_ > 0; need = asked()[0]
+    print("pieces of fingers brought to the phone's surface", int(J.sum()), "mostly by mm", round(1000 * float(np.median(far_[J])), 1) if J.any() else 0, "still off", int((need > 0).sum()), "by at most", round(1000 * float(need.max()), 1))
 off_the_phone(.001, 90) if q.get("whole") else off_the_phone()  # a learned hand has its form already: only what would stand in the phone gives way
 use = np.arange(0, len(Cs), 6); fp = 0
 for i in use:
