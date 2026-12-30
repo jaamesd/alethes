@@ -5,7 +5,7 @@ use alethes_core::*;
 use anyhow::{Context, Result, anyhow, bail};
 use futures_util::{FutureExt, SinkExt, StreamExt};
 use serde_json::Value;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::sync::Notify;
@@ -87,7 +87,7 @@ struct Outbox {
     // when a receipt last came in, by this machine's clock
     arrived: Option<Instant>,
     // further receipts for blocks that already had one, from a notary that had forgotten them
-    repeated: Vec<Signed>,
+    repeated: BTreeMap<Hash32, Signed>,
     // where the notary last asked to go on from, until it receipts something from there on: asking
     // again before that means going back does not help
     rewound: Option<usize>,
@@ -230,9 +230,7 @@ impl Shared {
         // the first one says when the block was there, a later one only that it still was
         match g.receipts.get(&entry) {
             Some(first) if first.id() == r.id() => {}
-            // the second one can come again too, after another reconnect
-            Some(_) if g.repeated.iter().any(|x| x.id() == r.id()) => {}
-            Some(_) => g.repeated.push(r),
+            Some(_) => drop(g.repeated.insert(r.id(), r)),
             None => {
                 g.receipts.insert(entry, r);
                 g.arrived = Some(Instant::now());
@@ -580,7 +578,8 @@ impl Notary {
 
     /// Receipts this notary later replaced with another for the same block.
     pub fn repeated(&self) -> Vec<Signed> {
-        self.shared.out.lock().unwrap().repeated.clone()
+        let g = self.shared.out.lock().unwrap();
+        g.repeated.values().cloned().collect()
     }
 
     pub fn receipts(&self) -> Vec<Signed> {

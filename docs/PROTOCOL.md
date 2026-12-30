@@ -759,8 +759,9 @@ recorder does not rely on a receipt meaning the entry never has to be sent again
    anything new is receipted, or `next` lies beyond the refused entry, that is final.
 
 An entry sent again to a notary that had forgotten it gets a second receipt, with a
-later tick and time. The first stays in the bundle, and the second where a slot links it. A verifier goes by the earlier one:
-it says when the hash was there, the later only that it still was.
+later tick and time. The first stays in the bundle. The second does only if a slot links it and the
+recorder still holds its tick. A verifier goes by the earlier one: it says when the hash was
+there, the later only that it still was.
 
 ### Forwarding
 

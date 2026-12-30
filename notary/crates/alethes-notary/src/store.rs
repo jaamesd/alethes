@@ -119,6 +119,8 @@ pub(crate) struct Session {
 
 pub(crate) enum LogMsg {
     Log(Vec<u8>),
+    // a tick, over everything queued before it
+    Tick(Vec<u8>),
     Journal(Vec<u8>),
     // the journal from here on, starting with this
     Renew(Vec<u8>),
@@ -185,6 +187,15 @@ impl Writer {
     fn take(&mut self, msg: LogMsg, waiting: &mut Vec<oneshot::Sender<()>>) -> std::io::Result<()> {
         match msg {
             LogMsg::Log(bytes) => self.log.write_all(&bytes),
+            // The numbers under a tick are on disk before any of the tick can be. Without its leaf a
+            // number is left out at the next start, but one missing under a tick could be given away again.
+            LogMsg::Tick(bytes) => {
+                self.flush()?;
+                if std::mem::take(&mut self.unsynced) {
+                    sync(self.journal.get_ref(), self.full_sync)?;
+                }
+                self.log.write_all(&bytes)
+            }
             LogMsg::Journal(bytes) => {
                 // it writes out by itself when its buffer is full, and must not get ahead of the log
                 if self.journal.buffer().len() + bytes.len() > self.journal.capacity() {
@@ -207,6 +218,7 @@ impl Writer {
                 let dir = self.journal_path.parent().expect("it is in a directory");
                 sync(&std::fs::File::open(dir)?, self.full_sync)?;
                 self.journal = fresh;
+                self.unsynced = false;
                 Ok(())
             }
             LogMsg::Written(done) => {
@@ -215,11 +227,6 @@ impl Writer {
             }
             LogMsg::Sync(end, done) => {
                 self.flush()?;
-                // The numbers first: without its leaf one is left out at the next start, but under a
-                // tick that is there a missing one could be given away again.
-                if std::mem::take(&mut self.unsynced) {
-                    sync(self.journal.get_ref(), self.full_sync)?;
-                }
                 sync(self.log.get_ref(), self.full_sync)?;
                 use std::os::unix::fs::FileExt;
                 self.safe.write_all_at(&end.to_be_bytes(), 0)?;
@@ -395,17 +402,17 @@ impl Store {
     }
 
     // the order of the calls is the order in the file
-    fn write(&mut self, bytes: Vec<u8>) {
+    fn write(&mut self, bytes: Vec<u8>, msg: fn(Vec<u8>) -> LogMsg) {
         if let Some(log) = &mut self.log {
             log.end += bytes.len() as u64;
-            let _ = log.to.send(LogMsg::Log(bytes));
+            let _ = log.to.send(msg(bytes));
         }
     }
 
     /// Writes down a tick. Leaves accepted from here on are the next one's.
     /// The beacons and peer heads it links are not kept: a recording brings those it rests on.
     pub fn seal(&mut self, tick: &Signed) {
-        self.write(record::tick(tick));
+        self.write(record::tick(tick), LogMsg::Tick);
         self.mark(tick.block.seq + 1, Some(tick.id()));
     }
 
@@ -568,7 +575,7 @@ impl Store {
     // the caller has checked that its number is the next one
     pub fn accept(&mut self, leaf: Hash32, mut a: Accepted, keys: Vec<Key>) {
         self.pending.push(leaf);
-        self.write(record::leaf(&leaf));
+        self.write(record::leaf(&leaf), LogMsg::Log);
         if let Some(log) = &mut self.log {
             a.log_end = log.end;
             a.sum = record::sum(&a, &leaf);
@@ -702,7 +709,8 @@ impl Store {
                 .open(safe_path)?,
             journal: append(&journal_path)?,
             journal_path,
-            unsynced: false,
+            // what an earlier run left there may not have been
+            unsynced: true,
             full_sync,
         };
         std::thread::spawn(move || {
@@ -967,6 +975,31 @@ mod tests {
 
     fn settle(s: &Store) {
         s.synced().unwrap().blocking_recv().unwrap();
+    }
+
+    #[test]
+    fn the_numbers_under_a_tick_are_out_before_any_of_the_tick() {
+        let dir = dir("order");
+        let (log, journal) = (dir.join("log"), dir.join("journal"));
+        let mut w = Writer {
+            _lock: lock(&dir),
+            log: append(&log).unwrap(),
+            safe: std::fs::File::create(dir.join("safe")).unwrap(),
+            journal: append(&journal).unwrap(),
+            journal_path: journal.clone(),
+            unsynced: false,
+            full_sync: false,
+        };
+        let mut take = |msg| {
+            w.take(msg, &mut vec![]).unwrap();
+            let len = |p: &Path| std::fs::metadata(p).unwrap().len() as usize;
+            (len(&log), len(&journal), w.unsynced)
+        };
+        let m = record::MAGIC.len();
+        assert_eq!(take(LogMsg::Log(vec![1; 10])), (m, m, false));
+        assert_eq!(take(LogMsg::Journal(vec![2; 20])), (m, m, true));
+        // everything before the tick is out, and nothing of the tick
+        assert_eq!(take(LogMsg::Tick(vec![3; 30])), (m + 10, m + 20, false));
     }
 
     #[test]
