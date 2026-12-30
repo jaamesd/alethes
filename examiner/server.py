@@ -35,6 +35,7 @@ from shared import budget
 from checks.noise import check as camnoise
 from shared import picture
 from shared import fast
+from checks.noise import confidence
 from checks.noise import grain
 import projected
 import checks
@@ -578,6 +579,7 @@ def extra(d, module, fits, venv):
 def build_scene(d):
     """The room and person in 3D, only for looking at: after the verdict, and standing still while any recording is examined."""
     extra(d, "checks.noise.grain", grain.current, ".venv-vitals")
+    extra(d, "checks.noise.confidence", confidence.current, ".venv-vitals")
     extra(d, "checks.detector.tamper", tamper.current, ".venv")
     python = os.path.join(HERE, ".venv-scene", "bin", "python")
     if not os.path.exists(python) or not os.path.exists(os.path.join(d, "work", "video.mp4")) or (os.path.exists(os.path.join(d, "work", "scene.json")) and not scene3d.outdated(d, os.path.join(d, "work", "scene.json")) and not scene3d.older(os.path.join(d, "work", "scene.json"))):

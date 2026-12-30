@@ -193,6 +193,22 @@ back camera; a second phone of the same model has not been tried.
 differ as much as on fakes, because the phone smooths skin and walls differently. How much the noise repeats from frame to
 frame: 0.06 to 0.16 on real faces, 0.03 to 0.13 on fakes. Other denoisers: TRIED-SIGNALS.md.
 
+**The Confidence view.** `checks/noise/confidence.py` makes ten maps a second for both cameras, 90 places across: *noise found* (green), *unclear* (yellow) and
+*noise missing* (red, on the face only). It is only to look at, and nothing is judged from it. A place is found from 0.45 of what is due over 4.3 s, and missing only where even
+0.6 of what is due would have shown. The rule used before for "missing", all of what is due, called up to 22 % of a real face missing. Whole face, % of its area found / missing,
+means over the film; the last column is the most that was missing at one moment:
+
+| | Front | Back | Most missing at once |
+|---|---|---|---|
+| Real, six recordings | 62 to 99 / 0 to 2 | 68 to 100 / 0 to 1 | 12 |
+| inswapper, the same six | 7 to 49 / 0 to 35 | 1 to 19 / 4 to 69 | 100 |
+| SimSwap, the same six | 3 to 56 / 3 to 47 | 5 to 20 / 3 to 58 | 91 |
+| HyperSwap, the same six | 42 to 74 / 0 to 4 | 33 to 63 / 0 to 9 | 54 |
+
+A face made by inswapper or SimSwap is red in most of these films, though not in all: in one, the front camera hardly shows any red. **HyperSwap stays mostly green or yellow**, as it lets some of the
+noise through; `check.py` weighs the whole face at the back and calls nine of ten of them not live (`LIVE-SWAPS.md`). So green says that the camera's noise is there, not that the face is real.
+The thresholds were chosen on these films. It takes about a minute, after the verdict.
+
 **On the page.** `checks/noise/grain.py` stores, four times a second, the picture the examiner measured, that same picture's noise, and how sure it is at every point that the
 noise is this camera's. The page draws the noise as fine specks over the picture: green where it is this camera's, grey where it cannot be told, and solid red where it
 is due on the face and missing. The map takes the smallest of five windows that can decide (multi-scale fusion after Korus and Huang 2017) and adds up 4.3 seconds

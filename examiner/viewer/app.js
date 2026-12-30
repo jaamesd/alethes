@@ -68,6 +68,7 @@ function seek(t) {
 /* A map tells of the one picture it was measured in. So a film that stands still under a map stands on such a picture. */
 /** The frames of the front or the rear film that the map over it was measured in, by the page's numbers; null without a map */
 function measured(back) {
+  if (proofOn && data.trust) { const n = data.trust[back ? "back" : "front"]?.n; return n ? (back && data.second?.own ? n.map((v) => data.second.own.indexOf(v)).filter((v) => v >= 0) : n) : null; }
   const told = back ? edits2On && data.tamper2 : noiseOn ? data.report.noise?.series : editsOn && data.tamper;
   if (!told?.t) return null;
   if (!back && noiseOn) return told.t.map((_, k) => (told.seen?.[k] === null || k >= told.states.length ? -1 : pictureOf(told, k))).filter((v) => v >= 0);
@@ -402,19 +403,31 @@ function cuts(back) {
 }
 /** Of each place of a map: "lit" as issued, "missing" where light should be and nothing explains why it isn't, "unlit" where a shadow or something black may, and "outside" where the unlit part reaches the picture's edge, as it does beyond the projector's picture */
 function grounds(m) {
+  const edge = !m.noise; // the camera's noise is in all of its picture
   const n = m.across * m.down, at = (bits, k) => (parseInt(bits[k >> 2], 16) >> (3 - (k & 3))) & 1;
   const is = Array.from({ length: n }, (_, k) => (at(m.bits, k) ? "lit" : m.missing && at(m.missing, k) ? "missing" : "unlit"));
+  if (!edge) return is;
   const next = []; const reach = (k) => { if (is[k] === "unlit") { is[k] = "outside"; next.push(k); } };
   for (let x = 0; x < m.across; x++) { reach(x); reach(n - 1 - x); }
   for (let y = 0; y < m.down; y++) { reach(y * m.across); reach((y + 1) * m.across - 1); }
   while (next.length) { const k = next.pop(), x = k % m.across; if (x) reach(k - 1); if (x + 1 < m.across) reach(k + 1); if (k >= m.across) reach(k - m.across); if (k + m.across < n) reach(k + m.across); }
   return is;
 }
+/** The map of the camera's noise (checks/noise/confidence.py) for the picture shown: the nearest one without a break in the film between */
+function noiseMap(back) {
+  const told = data?.trust?.[back ? "back" : "front"], n = back ? data?.second?.own?.[frameBack()] ?? frameBack() : frame;
+  if (!told || n < 0) return null;
+  const a = Math.max(0, before(told.n, n, (v) => v)), i = [a, a + 1].filter((k) => told.n[k] != null && !cuts(back).some((c) => c > Math.min(n, told.n[k]) && c <= Math.max(n, told.n[k]))).sort((p, q) => Math.abs(told.n[p] - n) - Math.abs(told.n[q] - n))[0];
+  if (i == null) return null;
+  return ((told.maps ??= [])[i] ??= { across: told.across, down: told.down, bits: told.found[i], missing: told.missing[i], noise: true });
+}
 function drawProof() {
   // of the stretch of a few seconds whose middle is nearest
   const parts = data?.report.content?.rig?.scene?.stretches ?? [], t = data?.frames ? data.t0 + now() : 0;
-  const maps = parts.length ? parts.reduce((a, b) => (Math.abs(a.at[0] + a.at[1] - 2 * t) <= Math.abs(b.at[0] + b.at[1] - 2 * t) ? a : b)).maps : null;
-  $("proofkey").hidden = !proofOn || !maps;
+  const maps = parts.length ? parts.reduce((a, b) => (Math.abs(a.at[0] + a.at[1] - 2 * t) <= Math.abs(b.at[0] + b.at[1] - 2 * t) ? a : b)).maps : proofOn && data?.trust ? { left: noiseMap(false), right: noiseMap(true) } : null;
+  const waits = proofOn && !parts.length && !data?.trust, says = parts.length ? { lit: "lit", unlit: "not lit", missing: "missing", outside: "outside" } : { lit: "noise found", unlit: "unclear", missing: "noise missing" };
+  $("proofkey").hidden = !proofOn || !(maps || waits);
+  if (waits) $("proofkey").replaceChildren(data?.missed?.trust ? "no map yet" : "loading");
   const ink = { lit: [10, 154, 32, 96], unlit: [240, 176, 48, 150], missing: [208, 48, 47, 200], outside: [0, 0, 0, 190] };
   let anew = false;
   for (const [id, side] of [["proof", "left"], ["proof2", "right"]]) {
@@ -427,7 +440,7 @@ function drawProof() {
     g.putImageData(px, 0, 0); c.has = new Set(is);
   }
   // one key for both pictures
-  if (anew) $("proofkey").replaceChildren(...[["lit", "lit"], ["unlit", "not lit"], ["missing", "missing"], ["outside", "outside"]].filter(([v]) => $("proof").has?.has(v) || $("proof2").has?.has(v)).map(([v, name]) => h("span", {}, h("i", { style: `background:${v === "outside" ? "#777" : `rgb(${ink[v].slice(0, 3)})`}` }), name)));
+  if (anew) $("proofkey").replaceChildren(...Object.entries(says).filter(([v]) => !parts.length || $("proof").has?.has(v) || $("proof2").has?.has(v)).map(([v, name]) => h("span", {}, h("i", { style: `background:${v === "outside" ? "#777" : `rgb(${ink[v].slice(0, 3)})`}` }), name)));
 }
 function drawEdits() { drawEdit("tamper", $("grain"), $("editkey"), editsOn); drawEdit("tamper2", $("edit2"), $("editkey2"), edits2On); }
 function drawEdit(of, g0, says, wanted) {
@@ -768,7 +781,7 @@ function rearOff() {
   const off = rearGone();
   $("second").classList.toggle("off", off); $("second").querySelector(".tag").textContent = `${data?.rig ? "Right" : "Back"}${off ? ", no picture" : ""}`;
 }
-function presented2(_, meta) { shown2 = meta.mediaTime; rearOff(); if (video.paused) { drawEdits(); if (data?.rig) drawScene(now()); } video2.requestVideoFrameCallback(presented2); }
+function presented2(_, meta) { shown2 = meta.mediaTime; rearOff(); if (video.paused) { drawEdits(); drawProof(); if (data?.rig) drawScene(now()); } video2.requestVideoFrameCallback(presented2); }
 const frameBack = () => (shown2 == null ? frame : Math.max(0, Math.min(data.frames.t.length - 1, Math.floor(shown2 * data.frames.fps + 0.5))));
 // The rear video keeps step by running a little faster or slower. It jumps only to what has already arrived: a jump past that never catches up on a slow link.
 function follow() {
@@ -919,11 +932,12 @@ async function fetched(key, file, wants) {
   const got = await fetch(`${API}/${sid}/${file}?stamp=${encodeURIComponent(data.stamp)}`, { signal: leaving?.signal }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
   if (data !== now) return;
   data[key] = got ?? undefined; (data.missed ??= {})[key] = !got;
-  drawNoise(); drawEdits(); settle();
+  drawNoise(); drawEdits(); drawProof(); settle();
   if (!got && wants()) { clearTimeout(later); later = setTimeout(() => { if (data === now && wants()) fetched(key, file, wants); }, 5000); }
 }
 function pictureModes() {
-  const proof = data.report.content?.rig?.scene?.stretches?.length ? [["proof", "Confidence"]] : [], both = (id) => { proofOn = id === "proof"; drawProof(); };
+  const lit = data.report.content?.rig?.scene?.stretches?.length, ofNoise = !lit && data.confidence, proof = lit || ofNoise ? [["proof", "Confidence"]] : [];
+  const both = (id) => { proofOn = id === "proof"; drawProof(); if (proofOn && ofNoise) fetched("trust", "confidence.json", () => proofOn); };
   choices($("picturemodes2"), [["picture", "Input"], ...(data.second ? proof : []), ...(data.second && data.edits2 ? [["edits", "Detector"]] : [])], proofOn ? "proof" : edits2On ? "edits" : "picture", (id) => { again(); both(id); if (proofOn) noiseOn = editsOn = false; edits2On = id === "edits"; pictureModes(); drawNoise(); drawEdits(); settle(); if (edits2On) fetched("tamper2", "tamper2.json", () => edits2On); });
   const ways = [["picture", "Input"], ...proof, ...(data.report.noise?.series?.states ? [["noise", "Noise"]] : []), ...(data.edits ? [["edits", "Detector"]] : [])];
   choices($("picturemodes"), ways, proofOn ? "proof" : noiseOn ? "noise" : editsOn ? "edits" : "picture", (id) => {

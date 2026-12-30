@@ -31,6 +31,7 @@ from shared import align
 from shared import picture
 from shared import fast
 from shared import films as pace_of
+from checks.noise import confidence
 from checks.noise import grain
 from shared import made as made_
 import projected
@@ -793,7 +794,7 @@ def api_one(sid: str):
     if SID.match(sid) and os.path.exists(q := os.path.join(DATA, sid, "report.json")) and not (r := load(q)).get("structural") and r.get("verdict") == "error":
         raise HTTPException(409, "its examination failed before anything was checked.")
     with lock_for(sid):
-        body = json.dumps(finite(slim(made := build(sid)) | {"signals": signals(sid), "scene": has_scene(sid), "shape": projected.has_shape(os.path.join(DATA, sid)), "edits": extra(sid, "tamper.json") is not None, "edits2": extra(sid, "tamper2.json") is not None, "score": score(made["report"]), "film_fps": [film_fps(sid, x) for x in ("video.mp4", "video2.mp4")]}), separators=(",", ":"), allow_nan=False).encode()
+        body = json.dumps(finite(slim(made := build(sid)) | {"signals": signals(sid), "scene": has_scene(sid), "shape": projected.has_shape(os.path.join(DATA, sid)), "confidence": any(grain.wanted({"noise": made["report"].get(k)}) for k in confidence.CAMERAS.values()), "edits": extra(sid, "tamper.json") is not None, "edits2": extra(sid, "tamper2.json") is not None, "score": score(made["report"]), "film_fps": [film_fps(sid, x) for x in ("video.mp4", "video2.mp4")]}), separators=(",", ":"), allow_nan=False).encode()
     return Response(gzip.compress(body, 5), media_type="application/json", headers={"Content-Encoding": "gzip"})
 
 
@@ -803,17 +804,18 @@ def stamp_of(d):
 
 
 def extra(sid, name, asked=None):
-    """What grain.json or a tamper.json holds, while it belongs to the film and the examination the page shows (`asked` is its stamp); else nothing"""
+    """What grain.json, confidence.json or a tamper.json holds, while it belongs to the film and the examination the page shows (`asked` is its stamp); else nothing"""
     d = os.path.join(DATA, sid)
     file = os.path.join(d, "work", name)
     if not os.path.exists(file) or (asked and asked != stamp_of(d)):
         return None
     told = made_.told(file)
-    return {**told, "v": str(os.stat(file).st_mtime_ns)} if (grain.fits(load(os.path.join(d, "report.json")), told) if name == "grain.json" else tamper.fits(d, told)) else None
+    ours = {"grain.json": grain.fits, "confidence.json": confidence.fits}.get(name)
+    return {**(told or {}), "v": str(os.stat(file).st_mtime_ns)} if (ours(load(os.path.join(d, "report.json")), told) if ours else tamper.fits(d, told)) else None
 
 
 OWN = ("scene.json", "scene.bin", "wall.jpg", "wallmask.png", projected.SHAPE)
-EXTRA = ("grain.json", "tamper.json", "tamper2.json")
+EXTRA = ("grain.json", "confidence.json", "tamper.json", "tamper2.json")
 GRAIN = re.compile(r"(?:grain-(\d{1,4})(?P<thin>-thin)?\.jpg|(?P<of>tamper2?)-(?P<n>\d{1,4})\.png)")
 
 
@@ -828,7 +830,7 @@ def api_file(sid: str, name: str, stamp: str | None = None, v: str | None = None
     if SID.match(sid) and name in EXTRA:
         if (told := extra(sid, name, stamp)) is None:
             raise HTTPException(404, "not made for this examination yet")
-        return Response(json.dumps(finite(told), separators=(",", ":")), media_type="application/json", headers={"Cache-Control": "no-store"})
+        return Response(gzip.compress(json.dumps(finite(told), separators=(",", ":")).encode(), 5), media_type="application/json", headers={"Cache-Control": "no-store", "Content-Encoding": "gzip"})
     if SID.match(sid) and (q := GRAIN.fullmatch(name)):
         path = os.path.join(DATA, sid, "work", *(("grain", f"{int(q[1])}.jpg") if q[1] else (q["of"], f"{int(q['n'])}.png")))
         made_by = os.path.join(DATA, sid, "work", "grain.json" if q[1] else q["of"] + ".json")

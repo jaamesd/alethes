@@ -30,8 +30,8 @@ class Fine:
     """How sure it is, everywhere, that this camera's pattern is there (above 0) or gone (below): the evidence of several sizes of window, the
     smallest that can tell deciding (after Korus and Huang 2017). What lies on the face is carried along with it, so that seconds add up."""
 
-    def __init__(s):
-        s.rows, s.past = [], []
+    def __init__(s, back=False):
+        s.rows, s.past, s.back = [], [], back
 
     def add(s, t, g, w, k, m, run=0, each=None):
         if s.rows and s.rows[-1][5] != run:
@@ -42,7 +42,7 @@ class Fine:
         e = small(w * w)
         c = g.shape[1] // CELL
         per = min(g.shape) // cn.SHORT / c
-        due = cv2.resize(cn.expected(seen).astype(np.float32), e.shape[::-1], interpolation=cv2.INTER_LINEAR) / per * np.sqrt(np.maximum(e, 1e-3))
+        due = cv2.resize(cn.expected(seen, s.back).astype(np.float32), e.shape[::-1], interpolation=cv2.INTER_LINEAR) / per * np.sqrt(np.maximum(e, 1e-3))
         c_, v = small(w * k), None if each is None else w * each
         s.rows.append((t, c_, e, due, None if m is None else m[cn.OVAL, :2].astype(np.float32) / c, run, *((c_, e) if v is None else (small(v * k), small(v * v))), m is not None and cn.enough(cv2.countNonZero(cn.outline(m, 0.9, g.shape)), g.shape)))
 
@@ -72,7 +72,8 @@ class Fine:
         out[open_] = z[open_]
         return out
 
-    def at(s, t):
+    def around(s, t):
+        """(sums over SPAN of match, energy, match due, and match and energy as weighed; where the face is)"""
         near = sorted(s.rows, key=lambda q: abs(q[0] - t))
         ref, shape = near[0][4], near[0][1].shape
         sums = np.zeros((5, *shape))
@@ -89,6 +90,10 @@ class Fine:
                 sums[n] += np.where(inn > 0, 0, x) * ~face
                 if A is not None:
                     sums[n] += cv2.warpAffine((x * inn).astype(np.float32), A, shape[::-1]) * face
+        return sums, face
+
+    def at(s, t):
+        sums, face = s.around(t)
         got, weighed = (sums[n] / np.sqrt(np.maximum(sums[n + 1], 1e-3)) for n in (0, 3))
         due = sums[2] * s.gain / np.sqrt(np.maximum(sums[1], 1e-3))
         # as the examiner does: found by the noise as the codec's quantisers weigh it, missing by the noise as it is
