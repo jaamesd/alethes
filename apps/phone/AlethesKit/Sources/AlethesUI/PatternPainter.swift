@@ -371,11 +371,12 @@ extension PatternPainter: CAMetalDisplayLinkDelegate {
             let now = lock.withLock { look }
             let l = MirrorLayout(size: now.size, scale: now.scale, modules: now.qr && now.codes ? now.modules : 0, insets: now.insets)
             draw(cmd, into: u.drawable.texture, at: scan - Self.lead)
+            // on its way before the writer can come upon it here: it waits for the GPU to be done with these
+            cmd.present(u.drawable)
+            cmd.commit()
             waiting.append((f, scan, cmd))
             return (run, Self.firstRow(l, height: now.size.height, sweep: sweep, frameStart: frameStart?()))
         }
-        cmd.present(u.drawable)
-        cmd.commit()
         let lit = scan + first.after, t = lit - Self.lead
         writer.async { [self] in
             let wait = t - CACurrentMediaTime()
