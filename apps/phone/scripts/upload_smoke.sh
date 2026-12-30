@@ -4,7 +4,7 @@
 #   upload_smoke.sh BUNDLE_DIR
 set -u
 cd "$(dirname "$0")/.."
-BIN=AlethesKit/.build/debug/alethes-ui-smoke
+BIN=AlethesKit/.build/release/alethes-ui-smoke
 DIR=$1
 PORT=18790
 DATA=out/test/examiner
