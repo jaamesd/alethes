@@ -425,7 +425,7 @@ public final class RecordController: ObservableObject {
             AlethesLog.app.notice("recording: bundle \(dir.lastPathComponent), session \(fast.sessionHex.prefix(8)), emitters \(emitters), capture \(info.extra.session), front \(front.0)x\(front.1), back \(sizes.size(1).map { "\($0.0)x\($0.1)" } ?? "none"), formats \(cam.formatLog.joined(separator: "; ")), rotation \(cam.rotation) (\(cam.rotationSource)), mirrored \(cam.mirrored), IMU \(motion.available), capture clock \(String(format: "%.4f", clockShift)) s from the host clock")
             sound?.begin(wallMs: { fast.wallMs($0) }, kept: { fast.info($0) })
             if settings.recordsPlace { surroundings.start { fast.info($0) } }
-            painting = display.begin(drawQR: emitters & FastRecorder.emitQR != 0, colour: emitters & FastRecorder.emitScreen != 0, due: { fast.slotDue(at: $0) }) { [weak self] d, ms in
+            painting = display.begin(drawQR: emitters & FastRecorder.emitQR != 0, colour: emitters & FastRecorder.emitScreen != 0, due: { fast.slotDue(at: $0) }, frameStart: cam.frameStart) { [weak self] d, ms in
                 DispatchQueue.main.async { MainActor.assumeIsolated { self?.shown(d, ms) } }
             }
             frames.start { [weak self] target, interval in

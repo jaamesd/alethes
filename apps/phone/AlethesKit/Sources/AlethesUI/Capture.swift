@@ -518,6 +518,12 @@ final class CapturePipeline: NSObject, AVCaptureVideoDataOutputSampleBufferDeleg
         }
     }
 
+    // How long after a refresh the front camera's frames start, for whoever draws; safe after `stop`.
+    var frameStart: @Sendable () -> Double? {
+        let k = keeper
+        return { k?.frameStart }
+    }
+
     func stop() {
         keeper?.stop()
         keeper = nil

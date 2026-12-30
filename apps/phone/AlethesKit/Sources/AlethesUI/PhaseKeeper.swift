@@ -8,9 +8,10 @@ import UIKit
 // drift.
 final class PhaseKeeper: NSObject, @unchecked Sendable {
     // Seconds from a refresh reaching the glass to the start of a frame, as measured on an iPhone 16.
-    // In a mirror the upper code, which changes at every refresh, was found in one frame of four that started 3 ms after
-    // a refresh, in nine of ten at 4 and in all but a few from 5 on. The back camera keeps its distance from the front one.
-    struct Wanted { var front = 0.006, back = 0.0154 }
+    // The camera's clock is 1.4 ms a second slower than the screen's, so frames slide from here to 3 ms later and are then
+    // put back. The painter begins each new code where the scan is when the frame starts; earlier than this there is
+    // too little of a code above that place. The back camera keeps its distance from the front one.
+    struct Wanted { var front = 0.007, back = 0.0164 }
     private struct Eye {
         var device: AVCaptureDevice?
         var pts = 0.0
@@ -58,6 +59,11 @@ final class PhaseKeeper: NSObject, @unchecked Sendable {
     }
 
     @objc private func tick(_ l: CADisplayLink) { lock.withLock { refresh = l.targetTimestamp } }
+
+    // Seconds from the last refresh to the start of a front frame; nil while nothing keeps them in step.
+    var frameStart: Double? {
+        lock.withLock { refresh > 0 && eyes[0].pts > 0 ? Self.wrap(eyes[0].pts - refresh, period) : nil }
+    }
 
     func saw(_ camera: Int, _ pts: Double) { lock.withLock { eyes[camera].pts = pts } }
 
