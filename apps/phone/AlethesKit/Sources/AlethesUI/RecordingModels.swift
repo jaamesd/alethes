@@ -10,7 +10,7 @@ public enum RecordingStatus: String, Sendable {
     public var label: String {
         switch self {
         case .verified: return "Verified locally"
-        case .pending: return "Receipts pending"
+        case .pending: return "Not fully confirmed"
         case .failed: return "Failed"
         case .unreadable: return "Unreadable"
         }
@@ -246,7 +246,7 @@ public enum BundleAnalysis {
         RecordingSummary(
             id: dir.lastPathComponent, dir: dir, session: Hash32(hex: f.sessionHex), date: Date(timeIntervalSince1970: Double(f.dateMs) / 1000), mode: f.mode,
             situation: CaptureInfo.load(dir: dir)?.detectedSituation.flatMap(Situation.init), durationMs: f.durationMs, segments: f.frames[0], slots: f.slots,
-            bytes: directorySize(dir), closed: f.closed, status: !f.ok ? .failed : (f.closed ? .verified : .pending), failed: f.failed,
+            bytes: directorySize(dir), closed: f.closed, status: !f.ok ? .failed : (f.whole ? .verified : .pending), failed: f.failed,
             receiptsIncluded: 0, receiptsTotal: f.receipts)
     }
 

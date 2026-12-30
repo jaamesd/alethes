@@ -92,9 +92,8 @@ final class NotaryLink: NSObject, URLSessionWebSocketDelegate, @unchecked Sendab
 
     // everything below is confined to `sendQueue`
     private struct Item {
-        let block: Signed
-        // for the first send only; a resend encodes the block again
-        var text: String?
+        let entry: Entry
+        let text: String
         // answered on some connection
         var answered = false
         // nothing to send or wait for now; a reconnect can reopen an answered block
@@ -163,10 +162,10 @@ final class NotaryLink: NSObject, URLSessionWebSocketDelegate, @unchecked Sendab
     }
 
     // It is sent, and re-sent after a reconnect, until the notary answers.
-    func send(_ block: Signed, _ text: String) {
+    func send(_ entry: Entry, _ text: String) {
         sendQueue.async { [self] in
-            position[block.id] = items.count
-            items.append(Item(block: block, text: text))
+            position[entry.id] = items.count
+            items.append(Item(entry: entry, text: text))
             pump()
         }
     }
@@ -207,14 +206,12 @@ final class NotaryLink: NSObject, URLSessionWebSocketDelegate, @unchecked Sendab
             let item = items[next]
             next += 1
             if item.settled { continue }
-            items[next - 1].text = nil
             inFlight += 1
-            let text = item.text ?? String(decoding: Wire.encode(item.block), as: UTF8.self)
             // not waited for: the task writes messages in the order of these calls
-            task.send(.string(text)) { [weak self] error in
+            task.send(.string(item.text)) { [weak self] error in
                 let at = Timeline.now
                 guard let self else { return }
-                if error == nil { events.sent(item.block.id, at) } else { sendQueue.async { self.drop(task) } }
+                if error == nil { events.sent(item.entry.id, at) } else { sendQueue.async { self.drop(task) } }
             }
         }
     }

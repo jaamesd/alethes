@@ -184,7 +184,8 @@ func runUploadSmoke(dir: URL, validator: String, args: Args) async throws {
             // a part small enough to leave in one write is "sent"; what is then missing is the answer, which gets 30 s
             let size = ((try? FileManager.default.attributesOfItem(atPath: dir.appendingPathComponent("parts/\(stalled)").path))?[.size] as? Int) ?? 0
             let limit = size < 256 * 1024 ? 30.0 : stallSeconds
-            check(took >= limit && took < limit + 12, "a part of \(size) bytes that hangs half way is given up after \(Int(limit)) s without \(limit == stallSeconds ? "progress" : "an answer")")
+            let sending = 12 + Double(parts) / 200 // file by file, a long recording takes a while by itself
+            check(took >= limit && took < limit + sending, "a part of \(size) bytes that hangs half way is given up after \(Int(limit)) s without \(limit == stallSeconds ? "progress" : "an answer")")
             check(count("parts/\(stalled)") == 2, "that part was sent twice (\(count("parts/\(stalled)"))), and the upload went on to finish")
         }
         // again: nothing the examiner confirmed is sent a second time

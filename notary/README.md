@@ -3,13 +3,16 @@
 Rust reference implementation of [the protocol](../docs/PROTOCOL.md): a notary server, a reference recorder with
 scripted attacks, and an offline verifier.
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="../docs/img/notary-overview-dark.svg"><img src="../docs/img/notary-overview.svg" alt="A recorder sends signed blocks to a notary and gets signed receipts back. The notary mixes public random values and other notaries' ticks into its own chain of ticks, and publishes only ticks and salted receipt ids." width="880"></picture>
-
-In these drawings a filled block is a hash and an outlined one is signed. Its four digits stand for its id.
+<picture><source media="(prefers-color-scheme: dark)" srcset="../docs/img/notary-window-dark.svg"><img src="../docs/img/notary-window.svg" alt="The random value in tick 32 goes into a pattern, which is shown and filmed on a cup. A hash made from the film reaches the notary 48 ms after that tick, so the pattern was filmed within those 48 ms." width="880"></picture>
 
 A notary does two things. It publishes a chain of signed **ticks** with fresh random values, which recorders turn into
-patterns. And it signs a **receipt** with the time for every block a recorder sends. A block holds hashes, sizes
-and times, and the first one the model of the device. It never holds video. The notary checks it and drops it.
+patterns. And it signs a **receipt** with the time for every hash a recorder sends.
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="../docs/img/notary-message-dark.svg"><img src="../docs/img/notary-message.svg" alt="The recorder signs and sends a number and a hash, and keeps the film. The notary signs a receipt with the hash, the time, a random salt and its newest tick. Only the hash of that receipt becomes public." width="880"></picture>
+
+A number, a hash, a signature and the key to check it with are all it's ever sent: no video and nothing about the device. The hash (shortened to four digits in
+the drawings) is that of the recorder's own note, which names the film's hash and the note before it. So whoever
+changes one thing changes every hash after it. The key is new for each recording.
 
 ## Run
 
@@ -39,24 +42,26 @@ N=(--notary http://127.0.0.1:8797 --notary http://127.0.0.1:8798 --min-notaries 
 
 ## What a tick holds
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="../docs/img/notary-tick-dark.svg"><img src="../docs/img/notary-tick.svg" alt="Three ticks in a row. Tick 42 links tick 41, new beacons and other notaries' ticks, and holds fresh entropy and the Merkle root of the receipts given out since tick 41. Those receipts name tick 41." width="880"></picture>
+Everything that arrived since the last tick, as one hash, next to the hash of that tick, public random values, other
+notaries' newest ticks and a random value of its own.
 
-A receipt names the newest tick there was when the block arrived, and its id is a leaf of the tick after that. So it's
+A receipt names the newest tick there was when the hash arrived, and its id is a leaf of the tick after that. So it's
 fixed between two ticks. The notary's clock can still be wrong, which is why a recording uses more than one notary.
 
 While somebody records, there's a tick every 5 ms (`--tick-ms`), otherwise one a second (`--idle-tick-ms`).
 
 ## How a recording uses two notaries
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="../docs/img/notary-window-dark.svg"><img src="../docs/img/notary-window.svg" alt="Over time: the recorder's slot links the newest tick of each notary, its pattern is shown and filmed, and the commit with the hash of the film gets a receipt from each notary. Each window runs from the tick to the receipt on one notary's clock." width="880"></picture>
+A pattern is made from the newest ticks of both, and every hash goes to both. So each of them measures the window by itself,
+as in the first drawing.
 
-The window is measured on each notary's own clock: `receipt.time_ms - tick.time_ms`. The shorter it is, the stronger the
+It's measured on each notary's own clock: `receipt.time_ms - tick.time_ms`. The shorter it is, the stronger the
 evidence. `alethes verify` reports it for every slot. It's meant to be weighed, not to be passed: `--max-window-ms` is
 only a backstop, 5000 by default, past which a recording is rejected.
 
 ## Checking a receipt
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="../docs/img/notary-check-dark.svg"><img src="../docs/img/notary-check.svg" alt="The receipt's id is one of four leaves. Hashing them up gives a root, which has to equal the root in the notary's signed tick." width="880"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="../docs/img/notary-check-dark.svg"><img src="../docs/img/notary-check.svg" alt="The notary hashes all receipts since the last tick two at a time down to one hash and signs it in a tick. Whoever checks a recording works out the same hash from the file alone." width="880"></picture>
 
 A recording brings all of this along: which notary received which hash, the path from each receipt to its tick, and
 the notaries' ticks from beginning to end. So `verify` asks nobody. It needs the keys of the notaries you trust and works
@@ -98,14 +103,14 @@ platform that converts videos changes every hash.
 | File | Contents | Public |
 |---|---|---|
 | `ticks.log` | ticks, and the salted receipt ids under them | yes |
-| `sessions.log` | for each recent block its kind, number and time, with tags only this notary can make; dropped about ten minutes after a session's last block | no |
+| `sessions.log` | for each recent hash its number and time, with tags only this notary can make; dropped about ten minutes after a recording's last one | no |
 | `notary.key` | the signing key | no |
 | `ticks.safe` | how far `ticks.log` is known to be on the disk | no |
 
 - **Size.** Measured with two local notaries: about 0.5 MB an hour idle and 70 MB an hour during a recording. Nothing
   is ever removed from `ticks.log`.
-- **Crashes.** A receipt is sent once its leaf has been handed to the operating system, and a tick is published once it
-  and its leaves have been synced. If the notary crashes, nothing it gave out is lost.
+- **Crashes.** A receipt is sent once its leaf has been handed to the operating system, and a tick is published once it,
+  its leaves and the numbers they came under have been synced. If the notary crashes, nothing it gave out is lost.
 - **Power cuts.** On macOS the sync doesn't empty the drive's own cache, so a power cut can lose the last moments,
   including ticks that were already published. `--full-sync` closes that gap, but ticks can then stall for hundreds of
   milliseconds. On Linux the flag changes nothing.
@@ -114,7 +119,7 @@ platform that converts videos changes every hash.
 
 | Limit | Default | Option |
 |---|---|---|
-| Blocks a second from one address; a recording needs about 150 | 1000 | `--max-blocks-per-second` |
+| Hashes a second from one address; a recording needs about 150 | 1000 | `--max-blocks-per-second` |
 | What one address may add to the log in a day; an hour's recording takes about 100 MB | 1 GB | `--max-mb-per-day` |
 | The same for everybody together | 20 GB | `--max-mb-per-day-in-all` |
 | Free disk space below which no new recording is taken | 2 GB | `--keep-free-mb` |
@@ -157,11 +162,11 @@ time in the RFC 3161 answers but does **not** check their signatures yet, and sa
 | `crates/alethes-core` | blocks and their encoding, pattern derivation, bundles, verifier, test vectors |
 | `crates/alethes-notary` | the notary: ticks, receipts, HTTP and WebSocket interface, beacons, peers, log |
 | `crates/alethes-cli` | the `alethes` command: `run`, `verify`, `received`, `collect`, `attacks`, `vectors`, `watch`; `examples/load.rs` puts a notary under load |
-| `vectors/v2.json` | test vectors, checked by the tests |
+| `vectors/v3.json` | test vectors, checked by the tests; `v2.json` for recordings from before 2026-12-30 |
 
 ```bash
 cargo +nightly fmt && cargo test --release
-./target/release/alethes vectors > vectors/v2.json   # only after a deliberate change of the protocol
+./target/release/alethes vectors > vectors/v3.json   # only after a deliberate change of the protocol
 ```
 
 ## Reading a report

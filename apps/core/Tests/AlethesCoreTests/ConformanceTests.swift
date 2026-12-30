@@ -6,9 +6,42 @@ private func path(_ relative: String) -> URL {
     URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../../" + relative).standardizedFileURL
 }
 
-final class ConformanceTests: XCTestCase {
-    static let v = try! JSONSerialization.jsonObject(with: Data(contentsOf: path("notary/vectors/v2.json"))) as! [String: Any]
-    var v: [String: Any] { Self.v }
+private func vectors(_ name: String) -> [String: Any] {
+    try! JSONSerialization.jsonObject(with: Data(contentsOf: path("notary/vectors/\(name).json"))) as! [String: Any]
+}
+
+// Everything again for recordings from before notaries were sent hashes only.
+final class OlderConformanceTests: ConformanceTests {
+    static let older = vectors("v2")
+    override var v: [String: Any] { Self.older }
+    override var version: UInt8 { 2 }
+}
+
+class ConformanceTests: XCTestCase {
+    static let newest = vectors("v3")
+    var v: [String: Any] { Self.newest }
+    var version: UInt8 { 3 }
+
+    func testEntries() throws {
+        guard version >= 3 else { return }
+        let key = Keypair(seed: bytes(obj(v["keys"])["session_seed"]))!
+        for name in ["open", "commit", "close"] {
+            let want = obj(obj(v["entries"])[name]), block = try checkEntry(obj(v["blocks"])[name])
+            let (s, entry) = Signed.telling(block.block, with: key)
+            XCTAssertEqual(entry.id, hash(want["id"]))
+            XCTAssertEqual(entry.hash, block.id)
+            XCTAssertEqual(block.block.told(3, id: block.id), entry.id)
+            XCTAssertEqual(block.block.told(2, id: block.id), block.id)
+            XCTAssertNil(s.problem(sessionVersion: 3))
+            XCTAssertNotNil(s.problem(sessionVersion: 2))
+            // signatures are not the same bytes each time, everything else is
+            var mine = try JSONSerialization.jsonObject(with: Data(entry.json.utf8)) as! [String: Any], theirs = obj(want["json"])
+            XCTAssertTrue(verifySig(entry.author, entry.id, Sig(hex: theirs["sig"] as! String)!))
+            mine["sig"] = nil
+            theirs["sig"] = nil
+            XCTAssertEqual(mine as NSDictionary, theirs as NSDictionary)
+        }
+    }
 
     func obj(_ a: Any?) -> [String: Any] { a as! [String: Any] }
     func hash(_ a: Any?) -> Hash32 { Hash32(hex: a as! String)! }
@@ -20,7 +53,7 @@ final class ConformanceTests: XCTestCase {
         XCTAssertEqual(s.block.canon, bytes(e["canonical"]))
         XCTAssertEqual(try Block.decode(s.block.canon), s.block)
         XCTAssertEqual(s.id, hash(e["id"]))
-        XCTAssertNil(s.problem())
+        XCTAssertNil(s.problem(sessionVersion: version))
         XCTAssertEqual(try Wire.signed(json: Data(Wire.encode(s))), s)
         let mine = try JSONSerialization.jsonObject(with: Data(Wire.encode(s))) as! NSDictionary
         XCTAssertEqual(mine, obj(e["json"]) as NSDictionary)
@@ -44,8 +77,8 @@ final class ConformanceTests: XCTestCase {
         let commit = try checkEntry(obj(v["blocks"])["commit"])
         var bad = commit.sig!.bytes
         bad[5] ^= 1
-        XCTAssertNotNil(Signed(commit.block, sig: Sig(bad)).problem())
-        XCTAssertNotNil(Signed(commit.block).problem())
+        XCTAssertNotNil(Signed(commit.block, sig: Sig(bad)).problem(sessionVersion: version))
+        XCTAssertNotNil(Signed(commit.block).problem(sessionVersion: version))
         // a signature on an unsigned kind has to verify too
         let slot = try checkEntry(obj(v["blocks"])["slot"])
         XCTAssertNotNil(Signed(slot.block, sig: Sig(bad)).problem())

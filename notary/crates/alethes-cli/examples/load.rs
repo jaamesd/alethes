@@ -35,7 +35,7 @@ async fn recorder(
     let tick: Signed = serde_json::from_value(v["tick"].clone()).unwrap();
     let key = Keypair::generate();
     let data = OpenData {
-        version: VERSION,
+        version: SESSION_VERSION,
         mode: MODE_UNDECLARED,
         emitters: EMIT_SCREEN | EMIT_QR,
         slot_ms: 33,
@@ -43,7 +43,7 @@ async fn recorder(
         nonce: Hash32(rand::random()),
         device: "load".into(),
     };
-    let open = Signed::sign(
+    let open = Signed::told(
         Block::open(key.public(), now_ms(), &[tick.id()], &data),
         &key,
     );
@@ -80,9 +80,10 @@ async fn recorder(
     let start = tokio::time::Instant::now() + every.mul_f64(rand::random::<f64>());
     let mut timer = tokio::time::interval_at(start, every);
     for seq in 1u64.. {
-        let line = serde_json::to_string(&out).unwrap();
+        let entry = out.entry().unwrap();
+        let line = serde_json::to_string(&entry).unwrap();
         let now = Instant::now();
-        sent_at.lock().unwrap().insert(out.id().to_hex(), now);
+        sent_at.lock().unwrap().insert(entry.id().to_hex(), now);
         if sink.send(Message::Text(line.into())).await.is_err() {
             tally.lock().unwrap().failed += 1;
             break;
@@ -100,7 +101,7 @@ async fn recorder(
         ];
         let t = now_ms();
         let commit = Block::commit(key.public(), seq, t, prev, sid, &[slot], &raw, t - 33);
-        out = Signed::sign(commit, &key);
+        out = Signed::told(commit, &key);
         prev = out.id();
     }
     // receipts still on their way count; ones that never come show up as missing

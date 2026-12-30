@@ -472,7 +472,10 @@ public struct ValidatorClient: Sendable {
             try? fm.removeItem(at: old)
         }
         let want = Tar.size(of: plan.files.map(\.bytes))
-        if ((try? fm.attributesOfItem(atPath: tar.path))?[.size] as? Int) != want {
+        // the same size is not enough: what the notaries added since the last try can take as many bytes as what it replaced
+        func written(_ u: URL) -> Date { (try? fm.attributesOfItem(atPath: u.path))?[.modificationDate] as? Date ?? .distantPast }
+        let changed = plan.files.filter { !$0.tail.hasPrefix("parts/") }.map { written($0.file) }.max() ?? .distantPast
+        if ((try? fm.attributesOfItem(atPath: tar.path))?[.size] as? Int) != want || written(tar) <= changed {
             progress("packing", 0)
             let part = tar.appendingPathExtension("part")
             let entries = plan.files.map { (name: $0.tail, file: $0.file) }

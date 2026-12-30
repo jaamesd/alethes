@@ -5,7 +5,7 @@ use alethes_core::*;
 use anyhow::{Context, Result, anyhow, bail};
 use futures_util::{FutureExt, SinkExt, StreamExt};
 use serde_json::Value;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::sync::Notify;
@@ -76,18 +76,18 @@ struct Ticks {
 // every block handed over, in chain order, and what came back for each
 #[derive(Default)]
 struct Outbox {
-    queue: Vec<(Hash32, Signed)>,
+    queue: Vec<(Hash32, Entry)>,
     // everything before it is answered
     settled: usize,
     position: HashMap<Hash32, usize>,
     receipts: HashMap<Hash32, Signed>,
     refused: HashMap<Hash32, String>,
-    // the receipt for the block furthest along the chain, with that block's position
-    newest: Option<(usize, Signed)>,
+    // the receipt for the block furthest along the chain, with that block's position and hash
+    newest: Option<(usize, Hash32, Signed)>,
     // when a receipt last came in, by this machine's clock
     arrived: Option<Instant>,
     // further receipts for blocks that already had one, from a notary that had forgotten them
-    repeated: Vec<Signed>,
+    repeated: BTreeMap<Hash32, Signed>,
     // where the notary last asked to go on from, until it receipts something from there on: asking
     // again before that means going back does not help
     rewound: Option<usize>,
@@ -145,9 +145,9 @@ impl Outbox {
     }
 
     /// The block to send next when they go one at a time.
-    fn due(&mut self) -> Option<(Hash32, Signed)> {
+    fn due(&mut self) -> Option<(Hash32, Entry)> {
         let open = self.first_unsettled();
-        self.queue.get(self.cursor.unwrap_or(open)).cloned()
+        self.queue.get(self.cursor.unwrap_or(open)).copied()
     }
 
     // a receipt has come for the block at `at`, its first or another
@@ -224,13 +224,13 @@ impl Shared {
         let Some(&at) = g.position.get(&entry) else {
             return;
         };
-        if g.newest.as_ref().is_none_or(|(old, _)| *old <= at) {
-            g.newest = Some((at, r.clone()));
+        if g.newest.as_ref().is_none_or(|(old, ..)| *old <= at) {
+            g.newest = Some((at, g.queue[at].1.hash, r.clone()));
         }
         // the first one says when the block was there, a later one only that it still was
         match g.receipts.get(&entry) {
-            Some(first) if *first == r => {}
-            Some(_) => g.repeated.push(r),
+            Some(first) if first.id() == r.id() => {}
+            Some(_) => drop(g.repeated.insert(r.id(), r)),
             None => {
                 g.receipts.insert(entry, r);
                 g.arrived = Some(Instant::now());
@@ -257,8 +257,8 @@ fn beacon_blocks(list: Vec<Signed>) -> impl Iterator<Item = Block> {
         .filter(|b| b.kind == kind::BEACON && b.check().is_ok())
 }
 
-/// One block over `POST /v2/entry`; a refusal reads `<status> <reason>`.
-pub async fn post(c: &reqwest::Client, url: &str, pk: &Hash32, entry: &Signed) -> Result<Signed> {
+/// One entry over `POST /v2/entry`; a refusal reads `<status> <reason>`.
+pub async fn post(c: &reqwest::Client, url: &str, pk: &Hash32, entry: &Entry) -> Result<Signed> {
     let resp = c.post(format!("{url}/v2/entry")).json(entry).send().await?;
     let status = resp.status();
     if !status.is_success() {
@@ -302,10 +302,10 @@ async fn live(shared: Arc<Shared>, url: String) {
                 (next..g.queue.len())
                     .find(|i| *i < again_until || !g.settled(&g.queue[*i].0))
                     .filter(|_| waiting.len() < MAX_IN_FLIGHT)
-                    .map(|i| (i, g.queue[i].clone()))
+                    .map(|i| (i, g.queue[i]))
             };
-            let msg = if let Some((at, (id, block))) = due {
-                let text = serde_json::to_string(&block).expect("blocks serialise");
+            let msg = if let Some((at, (id, entry))) = due {
+                let text = serde_json::to_string(&entry).expect("entries serialise");
                 let sent = tokio::time::timeout(STALE_AFTER, sink.send(Message::Text(text.into())));
                 if !matches!(sent.await, Ok(Ok(()))) {
                     break;
@@ -530,12 +530,12 @@ impl Notary {
         Ok(beacon_blocks(list).collect())
     }
 
-    /// Hands a session block over; it is sent, and re-sent, until the notary answers.
-    pub fn send(&self, block: &Signed) {
+    /// Hands over what is said of a session block; it is sent, and re-sent, until the notary answers.
+    pub fn send(&self, entry: Entry) {
         let mut g = self.shared.out.lock().unwrap();
-        let at = g.queue.len();
-        g.position.insert(block.id(), at);
-        g.queue.push((block.id(), block.clone()));
+        let (id, at) = (entry.id(), g.queue.len());
+        g.position.insert(id, at);
+        g.queue.push((id, entry));
         drop(g);
         self.shared.queued.notify_one();
     }
@@ -565,8 +565,8 @@ impl Notary {
         }
     }
 
-    /// The receipt for the block furthest along the chain, and that block's id.
-    pub fn newest_receipt(&self) -> Option<(usize, Signed)> {
+    /// The receipt for the block furthest along the chain, after that block's place and hash.
+    pub fn newest_receipt(&self) -> Option<(usize, Hash32, Signed)> {
         self.shared.out.lock().unwrap().newest.clone()
     }
 
@@ -578,7 +578,8 @@ impl Notary {
 
     /// Receipts this notary later replaced with another for the same block.
     pub fn repeated(&self) -> Vec<Signed> {
-        self.shared.out.lock().unwrap().repeated.clone()
+        let g = self.shared.out.lock().unwrap();
+        g.repeated.values().cloned().collect()
     }
 
     pub fn receipts(&self) -> Vec<Signed> {
@@ -605,12 +606,13 @@ mod tests {
                 Hash32([0; 32]),
                 Hash32([0; 32]),
             );
-            let signed = Signed::sign(block, &key);
-            out.position.insert(signed.id(), seq);
+            let signed = Signed::told(block, &key);
+            let entry = signed.entry().unwrap();
+            out.position.insert(entry.id(), seq);
             if seq < answered {
-                out.receipts.insert(signed.id(), signed.clone());
+                out.receipts.insert(entry.id(), signed);
             }
-            out.queue.push((signed.id(), signed));
+            out.queue.push((entry.id(), entry));
         }
         out
     }

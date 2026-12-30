@@ -77,6 +77,7 @@ pub mod rel {
 }
 
 pub const BLOCK_TAG: &str = "boreal/2/block";
+pub const ENTRY_TAG: &str = "boreal/3/entry";
 
 // field order is the sort order: (rel, id), then len
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -429,6 +430,15 @@ impl Block {
         dh(BLOCK_TAG, &self.canon())
     }
 
+    /// What the session key signs and a receipt is for: the entry a notary was sent about this block, in a session
+    /// from before there were entries the block itself.
+    pub fn told(&self, session_version: u8) -> Hash32 {
+        match session_version {
+            0..SESSION_VERSION => self.id(),
+            _ => entry_id(&self.author, self.seq, &self.id()),
+        }
+    }
+
     pub fn kind_name(&self) -> &'static str {
         kind::name(self.kind).unwrap_or("unknown")
     }
@@ -652,15 +662,87 @@ impl Signed {
         self.block.id()
     }
 
+    /// A session block with the signature that goes to the notaries.
+    pub fn told(block: Block, key: &Keypair) -> Self {
+        let sig = Some(key.sign_id(&block.told(SESSION_VERSION)));
+        Signed { block, sig }
+    }
+    /// What the notaries are sent about it; None without a signature.
+    pub fn entry(&self) -> Option<Entry> {
+        let b = &self.block;
+        Some(Entry {
+            author: b.author,
+            seq: b.seq,
+            hash: b.id(),
+            sig: self.sig?,
+        })
+    }
+
     /// Well formed, and signed by its author if its kind is signed. A
     /// signature on an unsigned kind is not ignored: it has to verify too.
     pub fn check(&self) -> Result<(), String> {
+        self.check_as(self.block.id())
+    }
+
+    /// The same for a block of a session.
+    pub fn check_told(&self, session_version: u8) -> Result<(), String> {
+        match self.block.kind {
+            kind::OPEN | kind::COMMIT | kind::CLOSE => {
+                self.check_as(self.block.told(session_version))
+            }
+            _ => self.check(),
+        }
+    }
+
+    fn check_as(&self, signed: Hash32) -> Result<(), String> {
         self.block.check()?;
         match &self.sig {
-            Some(sig) if verify_sig(&self.block.author, &self.block.id(), sig) => Ok(()),
+            Some(sig) if verify_sig(&self.block.author, &signed, sig) => Ok(()),
             Some(_) => Err("signature does not verify against the author".into()),
             None if self.block.is_signed_kind() => Err("signature is missing".into()),
             None => Ok(()),
+        }
+    }
+}
+
+/// All a recorder sends a notary, over and over: this is the hash of the `seq`-th block I made. What kind of block it
+/// is and what is in it stays in the recording. The number is there so that a notary takes only one for each.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Entry {
+    /// the session's key
+    pub author: Hash32,
+    pub seq: u64,
+    pub hash: Hash32,
+    pub sig: Sig,
+}
+
+fn entry_id(author: &Hash32, seq: u64, hash: &Hash32) -> Hash32 {
+    let mut e = Enc(vec![]);
+    e.b32(author).u64(seq).b32(hash);
+    dh(ENTRY_TAG, &e.0)
+}
+
+impl Entry {
+    pub fn sign(key: &Keypair, seq: u64, hash: Hash32) -> Self {
+        let author = key.public();
+        let sig = key.sign_id(&entry_id(&author, seq, &hash));
+        Entry {
+            author,
+            seq,
+            hash,
+            sig,
+        }
+    }
+
+    pub fn id(&self) -> Hash32 {
+        entry_id(&self.author, self.seq, &self.hash)
+    }
+
+    pub fn check(&self) -> Result<(), String> {
+        match verify_sig(&self.author, &self.id(), &self.sig) {
+            true => Ok(()),
+            false => Err("signature does not verify against the author".into()),
         }
     }
 }

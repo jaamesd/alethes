@@ -90,9 +90,10 @@ impl Proof {
         if shown.is_empty() {
             return None;
         }
-        let mut receipts: HashMap<Hash32, Vec<Hash32>> = HashMap::new();
+        let (mut receipts, told) = (HashMap::<Hash32, Vec<Hash32>>::new(), evidence::told(m));
         for (id, r) in shown {
-            receipts.entry(r.link(rel::ENTRY)?).or_default().push(id);
+            let of = *told.get(&r.link(rel::ENTRY)?)?;
+            receipts.entry(of).or_default().push(id);
         }
         let places: HashMap<Hash32, &Received> =
             e.received.iter().map(|r| (r.receipt, r)).collect();
@@ -294,7 +295,8 @@ pub struct FilmReport {
     /// parts of the film, and how many there were of it when it was made
     pub parts: usize,
     pub recorded: usize,
-    pub closed: bool,
+    /// Its recorder ended it here. How soon after the last picture, only the whole recording shows.
+    pub ended: bool,
     pub notaries: Vec<Word>,
     /// how closely each part is dated by enough notaries: half of the parts, and the worst
     pub within_ms: Option<[u64; 2]>,
@@ -328,7 +330,13 @@ pub fn check(
         }
     };
     let ids: Vec<Hash32> = proof.chain.iter().map(|b| b.id()).collect();
-    let at: HashMap<Hash32, usize> = ids.iter().enumerate().map(|(i, id)| (*id, i)).collect();
+    // what was signed and receipted for each of them
+    let version = evidence::session_version(proof.chain.iter());
+    if !(OLDEST_SESSION..=SESSION_VERSION).contains(&version) {
+        said("unsupported version");
+    }
+    let told: Vec<Hash32> = proof.chain.iter().map(|b| b.told(version)).collect();
+    let at: HashMap<Hash32, usize> = told.iter().enumerate().map(|(i, id)| (*id, i)).collect();
     let session = ids.first().copied().unwrap_or(Hash32::ZERO);
     let last = proof.chain.len().saturating_sub(1);
     for (i, b) in proof.chain.iter().enumerate() {
@@ -347,8 +355,8 @@ pub fn check(
         }
     }
     if let (Some(first), Some(end)) = (proof.chain.first(), proof.chain.last()) {
-        let signed = verify_sig(&first.author, &session, &proof.open_sig)
-            && verify_sig(&end.author, &ids[last], &proof.last_sig);
+        let signed = verify_sig(&first.author, &told[0], &proof.open_sig)
+            && verify_sig(&end.author, &told[last], &proof.last_sig);
         if !signed {
             said("the chain of hashes is not signed by its recorder");
         }
@@ -404,7 +412,7 @@ pub fn check(
     let last_ticks: Vec<&Kept> = proof
         .kept
         .iter()
-        .filter(|k| k.receipt.block.link(rel::ENTRY) == ids.last().copied())
+        .filter(|k| k.receipt.block.link(rel::ENTRY) == told.last().copied())
         .filter(|k| trusted.contains(&k.receipt.block.author) && k.receipt.check().is_ok())
         .collect();
     let mut by_whom: BTreeMap<Hash32, Hash32> = BTreeMap::new();
@@ -534,7 +542,7 @@ pub fn check(
         session,
         parts: parts.len(),
         recorded: recorded.len(),
-        closed: proof.chain.last().is_some_and(|b| b.kind == kind::CLOSE),
+        ended: proof.chain.last().is_some_and(|b| b.kind == kind::CLOSE),
         notaries,
         within_ms,
         drawn,

@@ -122,7 +122,7 @@ impl Sim {
             notaries: vec![SimNotary::new(1, 0), SimNotary::new(3, 40)],
             session: Keypair::from_seed([2; 32]),
             declared: OpenData {
-                version: VERSION,
+                version: SESSION_VERSION,
                 mode: MODE_REFLECTED,
                 emitters: EMIT_SCREEN | EMIT_QR | EMIT_ACTIONS,
                 slot_ms: 500,
@@ -151,11 +151,27 @@ impl Sim {
         id
     }
 
-    fn post(&mut self, entry: Signed, recv: [u64; 2]) {
-        let id = entry.id();
-        self.blocks.push(entry);
+    /// What the notaries are told of a session block, by the version this session declares.
+    pub fn told(&self, block: &Hash32) -> Hash32 {
+        let s = self.blocks.iter().find(|s| s.id() == *block);
+        s.expect("a block of this session")
+            .block
+            .told(self.declared.version)
+    }
+
+    pub fn sign(&self, block: Block) -> Signed {
+        let sig = self.session.sign_id(&block.told(self.declared.version));
+        Signed {
+            block,
+            sig: Some(sig),
+        }
+    }
+
+    fn post(&mut self, block: Block, recv: [u64; 2]) {
+        let (id, told) = (block.id(), block.told(self.declared.version));
+        self.blocks.push(self.sign(block));
         for (n, time_ms) in recv.into_iter().enumerate() {
-            let r = self.notaries[n].receipt(id, time_ms);
+            let r = self.notaries[n].receipt(told, time_ms);
             self.held[n] = Some(r.id());
             self.blocks.push(r);
         }
@@ -171,7 +187,7 @@ impl Sim {
             .collect();
         let open = Block::open(self.session.public(), time_ms, &ticks, &self.declared);
         self.sid = open.id();
-        self.post(Signed::sign(open, &self.session), recv);
+        self.post(open, recv);
     }
 
     /// What an honest recorder mixes into a slot right now.
@@ -240,7 +256,7 @@ impl Sim {
             t_start_ms,
         );
         let id = commit.id();
-        self.post(Signed::sign(commit, &self.session), recv);
+        self.post(commit, recv);
         id
     }
 
@@ -252,7 +268,7 @@ impl Sim {
             self.head,
             self.sid,
         );
-        self.post(Signed::sign(close, &self.session), recv);
+        self.post(close, recv);
     }
 
     pub fn manifest(&self) -> Manifest {
@@ -687,6 +703,11 @@ fn hex_parts(sim: &Sim) -> BTreeMap<&String, String> {
     sim.parts.iter().map(|(k, v)| (k, hex::encode(v))).collect()
 }
 
+fn told(s: &Signed) -> Value {
+    let entry = s.entry().expect("signed");
+    json!({ "json": entry, "id": entry.id() })
+}
+
 fn entry(s: &Signed) -> Value {
     json!({
         "json": s,
@@ -798,10 +819,16 @@ pub fn generate() -> Value {
     let parts = hex_parts(&sim);
 
     json!({
-        "version": 2,
+        "version": SESSION_VERSION,
         "hash": "SHA-256",
         "id": "structured: SHA-256(\"boreal/2/block\" || 0x00 || canonical); raw: SHA-256(bytes)",
-        "signature": "Ed25519 over the 32-byte id, by the block's author; verify, never compare bytes",
+        "signature": "Ed25519 over a 32-byte id by the block's author, the block's own or, for open, commit and close, that of the entry about it; verify, never compare bytes",
+        "entries": {
+            "rule": "all a notary is sent: the hash of session block number seq. id = SHA-256(\"boreal/3/entry\" || 0x00 || author || u64_be(seq) || hash), and sig signs it. A receipt links it, and the recording keeps the block with this same signature",
+            "open": told(sim.find(kind::OPEN, pk, 0)),
+            "commit": told(sim.find(kind::COMMIT, pk, 1)),
+            "close": told(sim.find(kind::CLOSE, pk, 3)),
+        },
         "keys": {
             "notary_a_seed": hex::encode(sim.notaries[0].key.seed()),
             "notary_a_pk": a,
@@ -879,8 +906,51 @@ mod tests {
     use super::*;
 
     fn stored() -> Value {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../vectors/v3.json");
+        serde_json::from_slice(&std::fs::read(path).expect("vectors/v3.json")).unwrap()
+    }
+
+    // what the generator made before notaries were sent hashes only
+    fn before() -> Value {
         let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../vectors/v2.json");
         serde_json::from_slice(&std::fs::read(path).expect("vectors/v2.json")).unwrap()
+    }
+
+    #[test]
+    fn recordings_whose_blocks_went_to_the_notaries_whole_still_verify_the_same() {
+        let v = before();
+        for case in [
+            &v["bundle"],
+            &v["cadence"]["bundle"],
+            &v["steady"]["bundle"],
+            &v["outage"]["bundle"],
+        ] {
+            let (report, _) = replay(case);
+            assert!(report.ok, "{:#?}", report.checks);
+            assert_eq!(serde_json::to_value(&report).unwrap(), case["report"]);
+        }
+        let m: Manifest = serde_json::from_value(v["evidence"]["manifest"].clone()).unwrap();
+        let policy = Sim::standard(&|_, _, _| {}).policy();
+        let r = verify_with(&m, &|_| None, &policy);
+        let checks = r.checks.iter().filter(|c| c.name.starts_with("evidence."));
+        let checks = serde_json::to_value(checks.collect::<Vec<_>>()).unwrap();
+        assert_eq!(checks, v["evidence"]["report"]["checks"]);
+    }
+
+    #[test]
+    fn stored_entries_are_what_the_blocks_were_signed_as() {
+        let v = stored();
+        for name in ["open", "commit", "close"] {
+            let e: Entry = serde_json::from_value(v["entries"][name]["json"].clone()).unwrap();
+            let s: Signed = serde_json::from_value(v["blocks"][name]["json"].clone()).unwrap();
+            e.check().unwrap();
+            assert_eq!(s.entry(), Some(e));
+            assert_eq!(e.id().to_hex(), v["entries"][name]["id"].as_str().unwrap());
+            assert_eq!(s.block.told(SESSION_VERSION), e.id());
+            assert_eq!(s.block.told(OLDEST_SESSION), s.id());
+            s.check_told(SESSION_VERSION).unwrap();
+            assert!(s.check_told(OLDEST_SESSION).is_err());
+        }
     }
 
     fn signed_blocks(v: &Value) -> Vec<Signed> {
@@ -933,7 +1003,7 @@ mod tests {
         }
         assert_eq!(kinds.len(), kind::NAMES.len(), "one block of every kind");
         for s in signed_blocks(&v) {
-            s.check().unwrap();
+            s.check_told(SESSION_VERSION).unwrap();
             assert_eq!(s.sig.is_some(), s.block.is_signed_kind());
         }
     }

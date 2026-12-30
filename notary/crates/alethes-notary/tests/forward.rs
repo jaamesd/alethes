@@ -51,36 +51,11 @@ async fn through(a: &Handle, key: Hash32) -> String {
     panic!("never learned the key");
 }
 
-fn session(tick: Hash32, commits: u64) -> Vec<Signed> {
+fn session(commits: u64) -> Vec<Entry> {
     let key = Keypair::generate();
-    let data = OpenData {
-        version: VERSION,
-        mode: MODE_DIRECT,
-        emitters: EMIT_SCREEN,
-        slot_ms: 33,
-        segment_ms: 33,
-        nonce: Hash32([7; 32]),
-        device: "test".into(),
-    };
-    let open = Block::open(key.public(), now_ms(), &[tick], &data);
-    let mut out = vec![Signed::sign(open, &key)];
-    let sid = out[0].id();
-    for seq in 1..=commits {
-        let raw = [Link::raw(rel::VIDEO, Hash32([seq as u8; 32]), 4)];
-        let prev = out.last().unwrap().id();
-        let b = Block::commit(
-            key.public(),
-            seq,
-            now_ms(),
-            prev,
-            sid,
-            &[Hash32([9; 32])],
-            &raw,
-            1,
-        );
-        out.push(Signed::sign(b, &key));
-    }
-    out
+    (0..=commits)
+        .map(|seq| Entry::sign(&key, seq, Hash32([seq as u8; 32])))
+        .collect()
 }
 
 fn ws(url: &str) -> String {
@@ -108,7 +83,7 @@ async fn a_recording_passed_on_is_signed_by_the_notary_it_was_meant_for() {
     assert_eq!(head.block.author, b.public);
     assert!(head.check().is_ok());
 
-    let entries = session(head.id(), 20);
+    let entries = session(20);
     let (mut socket, _) = tokio_tungstenite::connect_async(ws(&to_b)).await.unwrap();
     for e in &entries {
         let text = serde_json::to_string(e).unwrap();
@@ -262,9 +237,7 @@ async fn the_other_notary_learns_nothing_about_the_caller_and_cannot_send_this_o
 
 // how long a notary takes for more blocks than one address may send at once
 async fn time_for(url: &str, count: u64) -> Duration {
-    let (_, head) = get(format!("{url}/v2/head")).await;
-    let head: Signed = serde_json::from_str(&head).unwrap();
-    let entries = session(head.id(), count);
+    let entries = session(count);
     let (socket, _) = tokio_tungstenite::connect_async(ws(url)).await.unwrap();
     let (mut sink, mut stream) = socket.split();
     let began = std::time::Instant::now();

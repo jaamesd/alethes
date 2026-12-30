@@ -1,7 +1,12 @@
 import Foundation
 
 public enum Proto {
+    // of a bundle
     public static let version: UInt8 = 2
+    // Of a session, in its open block. Before 3 a notary was sent the session's blocks themselves; since then it is
+    // told only their hashes. Both can be checked, only the newer is made.
+    public static let sessionVersion: UInt8 = 3
+    public static let oldestSession: UInt8 = 2
     public static let modeUndeclared: UInt8 = 0
     public static let modeDirect: UInt8 = 1
     public static let modeReflected: UInt8 = 2
@@ -17,6 +22,7 @@ public enum Proto {
     public static let minSlotMs: UInt32 = 16
     public static let minSegmentMs: UInt32 = 16
     static let blockTag = "boreal/2/block"
+    static let entryTag = "boreal/3/entry"
 }
 
 public enum Kind: UInt8, CaseIterable, Sendable {
@@ -186,6 +192,15 @@ public struct Block: Equatable, Sendable {
 
     public var id: Hash32 { DH(Proto.blockTag, canon) }
 
+    // What the session key signs and a receipt is for: the entry a notary was sent about this block, in a session
+    // from before there were entries the block itself. `id` is this block's own.
+    func told(_ sessionVersion: UInt8, id: Hash32) -> Hash32 {
+        sessionVersion < 3 ? id : Entry.id(author: author, seq: seq, hash: id)
+    }
+
+    // of a session's chain, the blocks the notaries are told of
+    var isSessionKind: Bool { isKind(.open) || isKind(.commit) || isKind(.close) }
+
     public var kindName: String { Kind(rawValue: kind)?.name ?? "unknown" }
     public func isKind(_ k: Kind) -> Bool { kind == k.rawValue }
     public func link(_ rel: UInt8) -> Hash32? { links.first { $0.rel == rel }?.id }
@@ -310,11 +325,55 @@ public struct Signed: Equatable, Sendable {
         sig = key.sign(id)
     }
 
+    // A session block with the signature that goes to the notaries, and what they are sent about it.
+    static func telling(_ block: Block, with key: Keypair) -> (block: Signed, entry: Entry) {
+        let e = Entry(signing: block.id, seq: block.seq, with: key)
+        return (Signed(block, sig: e.sig), e)
+    }
+
     // Well formed, and signed by its author if its kind is signed. A signature on an
     // unsigned kind is not ignored: it has to verify too.
-    public func problem() -> String? {
+    public func problem() -> String? { problem(signed: id) }
+
+    // The same for a block of a session.
+    public func problem(sessionVersion: UInt8) -> String? {
+        problem(signed: block.isSessionKind ? block.told(sessionVersion, id: id) : id)
+    }
+
+    private func problem(signed: Hash32) -> String? {
         if let why = block.problem() { return why }
-        if let sig { return verifySig(block.author, id, sig) ? nil : "signature does not verify against the author" }
+        if let sig { return verifySig(block.author, signed, sig) ? nil : "signature does not verify against the author" }
         return block.isSignedKind ? "signature is missing" : nil
+    }
+}
+
+// All a recorder sends a notary, over and over: this is the hash of the `seq`-th block I made. What kind of block it
+// is and what is in it stays in the recording. The number is there so that a notary takes only one for each.
+public struct Entry: Equatable, Sendable {
+    // the session's key
+    public let author: Hash32
+    public let seq: UInt64
+    public let hash: Hash32
+    public let sig: Sig
+    public let id: Hash32
+
+    public init(signing hash: Hash32, seq: UInt64, with key: Keypair) {
+        author = key.publicKey
+        self.seq = seq
+        self.hash = hash
+        id = Self.id(author: author, seq: seq, hash: hash)
+        sig = key.sign(id)
+    }
+
+    static func id(author: Hash32, seq: UInt64, hash: Hash32) -> Hash32 {
+        var e = Enc(capacity: 72)
+        e.b32(author)
+        e.u64(seq)
+        e.b32(hash)
+        return DH(Proto.entryTag, e.bytes)
+    }
+
+    public var json: String {
+        "{\"author\":\"\(author.hex)\",\"seq\":\(seq),\"hash\":\"\(hash.hex)\",\"sig\":\"\(sig.hex)\"}"
     }
 }

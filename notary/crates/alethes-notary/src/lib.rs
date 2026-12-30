@@ -35,9 +35,6 @@ use store::{Accepted, Secret, Seen, Store};
 
 pub use alethes_core::evidence::DRAND_QUICKNET;
 
-const MAX_ENTRY_LINKS: usize = 256;
-const MAX_OPEN_TICKS: usize = 16;
-const MAX_DEVICE_LEN: usize = 256;
 // messages a live client may leave unread before it is dropped
 const LIVE_QUEUE: usize = 1024;
 const LIVE_SEND_TIMEOUT: Duration = Duration::from_secs(5);
@@ -46,10 +43,10 @@ const SESSION_IDLE: Duration = Duration::from_secs(30);
 // ticks keep their full rate this long after a client arrives or a recorder sends a block: a phone
 // that loses its connection for a moment finds them still running, and one that only listens does not keep them going
 pub const AWAKE_MS: u64 = 10_000;
-// an open costs the sender this many blocks' worth of its rate
+// the first entry of a session costs the sender this many others' worth of its rate
 const OPEN_COST: f64 = 50.0;
-// the largest block a notary takes, with all its links, is well under this
-const MAX_MESSAGE: usize = 64 * 1024;
+// an entry is some 350 bytes
+const MAX_MESSAGE: usize = 1024;
 const MAX_RANGE: usize = 1000;
 // what a request costs of an address's rate, and how many ticks cost one more
 const GET_COST: f64 = 1.0;
@@ -410,79 +407,51 @@ impl App {
         let _ = self.tx.send(event);
     }
 
-    fn submit(&self, entry: Signed, recv: u64, who: IpAddr) -> Result<(Signed, Written), ApiError> {
+    fn submit(&self, entry: Entry, recv: u64, who: IpAddr) -> Result<(Signed, Written), ApiError> {
         let closing = || err(StatusCode::SERVICE_UNAVAILABLE, "shutting down");
         // everything that needs no state is checked before the lock is taken
         if *self.down.borrow() {
             return Err(closing());
         }
-        let id = entry.id();
-        let b = &entry.block;
-        let tag = |id: &Hash32| self.secret.tag(id);
-        let (author, own) = (tag(&b.author), tag(&id));
-        let session = b.link(rel::SESSION).map_or(own, |sid| tag(&sid));
-        if !matches!(b.kind, kind::OPEN | kind::COMMIT | kind::CLOSE) {
-            return Err(err(
-                StatusCode::BAD_REQUEST,
-                "only open, commit and close blocks are receipted",
-            ));
-        }
-        if b.links.len() > MAX_ENTRY_LINKS {
-            return Err(err(StatusCode::BAD_REQUEST, "too many links"));
-        }
         entry
             .check()
             .map_err(|why| err(StatusCode::BAD_REQUEST, why))?;
-        if b.kind == kind::OPEN {
-            let o = b.open_data();
-            let fits = b.links.len() <= MAX_OPEN_TICKS
-                && o.is_some_and(|o| o.version == VERSION && o.device.len() <= MAX_DEVICE_LEN);
-            if !fits {
-                return Err(err(StatusCode::BAD_REQUEST, "malformed open"));
-            }
-        }
-        // the same block again gets the same receipt, once the first copy's record is written out
+        let (id, opening) = (entry.id(), entry.seq == 0);
+        let (author, own) = (self.secret.tag(&entry.author), self.secret.tag(&id));
+        // the same entry again gets the same receipt, once the first copy's record is written out
         let again = |g: &Inner| {
-            let seen = g.store.seen(&session, &own)?;
+            let seen = g.store.seen(&author, &own)?;
             Some((self.receipt(&id, &seen), g.store.written()))
         };
         let mut g = self.inner.lock().unwrap();
         if let Some(again) = again(&g) {
             return Ok(again);
         }
-        self.takes(who, b.kind == kind::OPEN)?;
+        self.takes(who, opening)?;
         let keys: Vec<gate::Key> = gate::keys(who).collect();
-        if b.kind == kind::OPEN {
-            if g.store.has_opened(&author) {
-                return Err(err(
-                    StatusCode::CONFLICT,
-                    "this key has already opened a session",
-                ));
+        match g.store.session(&author).map(|s| s.next) {
+            None if !opening => {
+                return Err(go_on_from(StatusCode::NOT_FOUND, "unknown session", 0));
             }
-            if !g.store.make_room(&keys, true, recv) {
+            None if !g.store.make_room(&keys, true, recv) => {
                 return Err(err(
                     StatusCode::SERVICE_UNAVAILABLE,
                     "too many sessions at once",
                 ));
             }
-        } else {
-            let s = g
-                .store
-                .session(&session)
-                .ok_or_else(|| go_on_from(StatusCode::NOT_FOUND, "unknown session", 0))?;
-            if author != s.author {
+            None => {}
+            Some(_) if opening => {
                 return Err(err(
-                    StatusCode::BAD_REQUEST,
-                    "not authored by the session key",
+                    StatusCode::CONFLICT,
+                    "this key has already begun a session",
                 ));
             }
-            if s.closed {
-                return Err(err(StatusCode::CONFLICT, "session is closed"));
+            // one hash for each number: with a second try at one, a recorder could pick the pattern that follows
+            Some(next) if entry.seq != next => {
+                let why = format!("expected number {next}");
+                return Err(go_on_from(StatusCode::CONFLICT, why, next));
             }
-            if b.seq != s.next || b.link(rel::PREV).map(|p| tag(&p)) != Some(s.last) {
-                let why = format!("expected seq {} extending the block before it", s.next);
-                return Err(go_on_from(StatusCode::CONFLICT, why, s.next));
-            }
+            Some(_) => {}
         }
         let head = g
             .sealing
@@ -490,7 +459,7 @@ impl App {
             .or(g.store.newest())
             .expect("tick 0 is emitted before serving");
         // a clock set back must not date a block before the one it follows
-        let before = g.store.session(&session).map_or(0, |s| s.heard_ms);
+        let before = g.store.session(&author).map_or(0, |s| s.heard_ms);
         let seen = Seen {
             seq: head.block.seq,
             tick: head.id(),
@@ -508,10 +477,8 @@ impl App {
             return Err(closing());
         }
         let accepted = Accepted {
-            kind: b.kind,
-            seq: b.seq,
+            seq: entry.seq,
             author,
-            session,
             entry: own,
             seen,
             log_end: 0,
@@ -526,7 +493,7 @@ impl App {
     }
 
     // what a live connection says to an entry, and what has to be written out first
-    fn answer(&self, entry: Signed, who: IpAddr) -> (Written, String) {
+    fn answer(&self, entry: Entry, who: IpAddr) -> (Written, String) {
         let id = entry.id();
         match self.submit(entry, now_ms(), who) {
             Ok((receipt, written)) => (written, json!({ "receipt": receipt }).to_string()),
@@ -687,9 +654,9 @@ async fn tick_stream(
     Ok(Sse::new(s).keep_alive(KeepAlive::default()))
 }
 
-fn cost(entry: &Signed) -> f64 {
-    match entry.block.kind {
-        kind::OPEN => OPEN_COST,
+fn cost(entry: &Entry) -> f64 {
+    match entry.seq {
+        0 => OPEN_COST,
         _ => 1.0,
     }
 }
@@ -697,7 +664,7 @@ fn cost(entry: &Signed) -> f64 {
 async fn post_entry(
     State(app): State<Shared>,
     ConnectInfo(Caller(who)): ConnectInfo<Caller>,
-    Json(entry): Json<Signed>,
+    Json(entry): Json<Entry>,
 ) -> Result<Json<Signed>, ApiError> {
     app.admit(who, cost(&entry)).await?;
     let recv = now_ms();
@@ -758,7 +725,7 @@ async fn serve_live(app: Shared, socket: WebSocket, who: SocketAddr) {
     let first = app.current_event();
     app.stay_awake(who.ip());
     // a message that has to wait for its sender's rate; nothing more is read until it is dealt with
-    let mut held: Option<(tokio::time::Instant, Option<Signed>)> = None;
+    let mut held: Option<(tokio::time::Instant, Option<Entry>)> = None;
     let mut open = first.is_none_or(|first| out.try_send((None, first)).is_ok()) && !*down.borrow();
     while open {
         tokio::select! {
@@ -776,7 +743,7 @@ async fn serve_live(app: Shared, socket: WebSocket, who: SocketAddr) {
             }
             msg = stream.next(), if held.is_none() => {
                 let entry = match msg {
-                    Some(Ok(Message::Text(text))) => match serde_json::from_str::<Signed>(text.as_str()) {
+                    Some(Ok(Message::Text(text))) => match serde_json::from_str::<Entry>(text.as_str()) {
                         Ok(entry) => Some(entry),
                         Err(why) => {
                             let reply = json!({ "error": { "status": 400, "message": why.to_string() } });
@@ -1039,27 +1006,15 @@ mod tests {
         })
         .await
         .unwrap();
-        let tick = n.app.inner.lock().unwrap().store.newest().unwrap().id();
         let key = Keypair::generate();
-        let data = OpenData {
-            version: VERSION,
-            mode: MODE_DIRECT,
-            emitters: EMIT_SCREEN,
-            slot_ms: 33,
-            segment_ms: 33,
-            nonce: Hash32([1; 32]),
-            device: "test".into(),
+        let nth = |seq| {
+            let block = Block::commit(key.public(), seq, 0, h(b"p"), h(b"s"), &[], &[], 0);
+            Signed::told(block, &key).entry().unwrap()
         };
-        let open = Signed::sign(Block::open(key.public(), now_ms(), &[tick], &data), &key);
-        let end = Block::close(key.public(), 1, now_ms(), open.id(), open.id());
         let ahead = now_ms() + 60_000;
         let me = n.addr.ip();
-        let (first, _) = n.app.submit(open, ahead, me).ok().unwrap();
-        let (second, _) = n
-            .app
-            .submit(Signed::sign(end, &key), now_ms(), me)
-            .ok()
-            .unwrap();
+        let (first, _) = n.app.submit(nth(0), ahead, me).ok().unwrap();
+        let (second, _) = n.app.submit(nth(1), now_ms(), me).ok().unwrap();
         assert_eq!(first.block.time_ms, ahead);
         assert!(second.block.time_ms >= ahead);
     }

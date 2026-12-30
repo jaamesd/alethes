@@ -176,21 +176,24 @@ public enum Verifier {
         // every block is looked up by its recomputed id; `problems` holds the ones that are not valid
         let listed = m.blocks.map { (id: $0.id, block: $0.block) }
         let all = Dictionary(listed.map { ($0.id, $0.block) }, uniquingKeysWith: { $1 })
-        var problems = [Hash32: String]()
-        for s in m.blocks { if let why = s.problem() { problems[s.id] = why } }
-
         let head = all[m.head]
         let sid = head.map { $0.isKind(.open) ? m.head : $0.link(Rel.session) ?? .zero } ?? .zero
         let open = all[sid].flatMap { $0.isKind(.open) ? $0 : nil }
         let od = open?.openData
         let pk = open?.author ?? .zero
+        let version = od?.version ?? Proto.oldestSession
+        var problems = [Hash32: String]()
+        for s in m.blocks { if let why = s.problem(sessionVersion: version) { problems[s.id] = why } }
+        // what a receipt names as its entry leads to the block that was meant. A receipt for none of them says nothing here
+        let meant = Dictionary(listed.filter(\.block.isSessionKind).map { ($0.block.told(version, id: $0.id), $0.id) }, uniquingKeysWith: { $1 })
+        func entry(of receipt: Block) -> Hash32? { receipt.link(Rel.entry).flatMap { meant[$0] } }
 
         var a = Acc()
         a.seen = 1
         if m.version != Proto.version { a.fail("unsupported bundle version") }
         if let o = od {
             if let why = problems[sid] { a.fail("open block: \(why)") }
-            if o.version != Proto.version { a.fail("unsupported version") }
+            if !(Proto.oldestSession...Proto.sessionVersion).contains(o.version) { a.fail("unsupported version") }
             // a policy can ask for slower slots, never for faster than the protocol allows
             let slotFloor = max(p.minSlotMs, Proto.minSlotMs)
             if o.slotMs < slotFloor { a.fail("slot_ms \(o.slotMs) is below the minimum \(slotFloor)") }
@@ -240,7 +243,7 @@ public enum Verifier {
                 a.fail("receipt: \(why)")
                 continue
             }
-            guard let entry = b.link(Rel.entry), let tick = b.link(Rel.tick) else { continue }
+            guard let entry = entry(of: b), let tick = b.link(Rel.tick) else { continue }
             guard let t = tickById[tick], t.author == b.author, t.seq == b.seq else {
                 a.fail("receipt links tick \(b.seq) which is not in the bundle")
                 continue
@@ -386,7 +389,7 @@ public enum Verifier {
                 for rid in links {
                     let r = receiptById[rid]
                     if let r, !seen.insert(r.author).inserted { a.fail("slot \(s.seq) links two receipts from one notary") }
-                    guard let r, let entry = r.link(Rel.entry), let ord = order[entry] else {
+                    guard let r, let entry = entry(of: r), let ord = order[entry] else {
                         a.fail("slot \(s.seq) uses a receipt that is not a valid receipt for this session")
                         continue
                     }
@@ -404,7 +407,7 @@ public enum Verifier {
                 }
                 // `latest` may only name what a notary has signed for: anything else could be reworked
                 let latest = s.links(Rel.latest)
-                let receipted = links.contains { receiptById[$0]?.link(Rel.entry) == latest.first }
+                let receipted = links.contains { receiptById[$0].flatMap(entry(of:)) == latest.first }
                 if latest.isEmpty {
                     a.fail("slot \(s.seq) links no latest block")
                 } else if latest.count > 1 {

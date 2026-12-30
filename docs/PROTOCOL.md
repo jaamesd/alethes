@@ -30,7 +30,7 @@ The links form a directed acyclic graph. An edge `A → B` means *A was made
 after B existed*, because A contains B's hash. That is the whole causal claim;
 two refinements make it useful:
 
-- **Who** made a block is proved by a signature over its id, not by the hash.
+- **Who** made a block is proved by a signature, not by the hash.
 - **When** is only ever taken from a notary-signed block, on that notary's
   clock. Times a recorder writes are informational.
 
@@ -39,7 +39,7 @@ two refinements make it useful:
 | Party | What it does | What it sees |
 |---|---|---|
 | **Recorder** | The phone. Records, shows the challenge pattern, mixes and signs its session chain. | Everything |
-| **Notary** | Publishes a signed tick every `tick_ms` while a client is connected and every `idle_tick_ms` otherwise, timestamps and signs every block it is sent, keeps an append-only chain. | Hashes and timing only, never media |
+| **Notary** | Publishes a signed tick every `tick_ms` while a client is connected and every `idle_tick_ms` otherwise, timestamps and signs every hash it is sent, keeps an append-only chain. | A key made for this one recording, numbers, hashes and when they come |
 | **Beacon** | Public values nobody in the system controls: drand and NIST randomness, and block hashes from Solana, Arbitrum, Base, Ethereum and Bitcoin. | Nothing |
 | **Verifier** | Anyone holding a bundle: checks signatures, links and timing. Runs in the CLI and in the app. | Blocks; media only to check hashes |
 | **Examiner** | A verifier that also looks at the pixels: pattern, motion, rigid body, forgery detectors. | The media, if the recorder chooses to send it |
@@ -57,8 +57,8 @@ Each challenge slot is a time sandwich measured on one notary's clock:
 - **Not before.** The pattern shown during a slot is derived from the blocks
   the slot links to, including a notary tick. Pixels showing that pattern did
   not exist before the tick's `time_ms`.
-- **Not after.** The commit that links to the segment holding those pixels
-  reached the notary at the receipt's `time_ms`.
+- **Not after.** The hash of the commit that links to the segment holding those
+  pixels reached the notary at the receipt's `time_ms`.
 - **Chained.** The slot also links to the receipt for an earlier block of the
   same session, so the challenge depends on content already committed and
   cannot be precomputed for a session that has not happened.
@@ -79,7 +79,8 @@ impossible. The window is reported so a relying party can judge.
 ## 3. Encoding
 
 - `H` is SHA-256. `DH(tag, body) = H(tag_utf8 || 0x00 || body)`.
-- Signatures are Ed25519 over the 32-byte block id. Signature bytes are not
+- Signatures are Ed25519 over the 32-byte block id, a recorder's over the entry id
+  (section 4, Entry). Signature bytes are not
   canonical (CryptoKit randomises them); compare by verifying, never by bytes.
 - Times are Unix milliseconds, `u64`.
 
@@ -122,7 +123,7 @@ Link relations:
 | 3 | `tick` | a notary tick |
 | 4 | `receipt` | a notary receipt |
 | 5 | `beacon` | a beacon block |
-| 6 | `entry` | the block a receipt is for |
+| 6 | `entry` | the entry a receipt is for |
 | 7 | `slot` | a slot block |
 | 8 | `latest` | the newest session block that a linked receipt is for |
 | 16 | `init` | raw: container init segment |
@@ -149,13 +150,36 @@ never hashed: implementations re-encode canonically and hash that.
 | 2 | `tick` | notary | yes | tick number | notary clock |
 | 3 | `receipt` | notary | yes | `seq` of the linked tick | notary clock at arrival |
 | 4 | `open` | session key | yes | 0 | recorder clock |
-| 5 | `commit` | session key | yes | segment index + 1 | recorder clock, end of capture interval |
+| 5 | `commit` | session key | yes | segment index + 1 | recorder clock when the hash was made |
 | 6 | `close` | session key | yes | previous `seq` + 1 | recorder clock |
 | 7 | `slot` | session key | no | slot index | recorder clock when the pattern went up |
 
 A **chain** is the blocks of one author in which each links `prev` to the block
 with `seq − 1`. A notary's ticks are one chain; a session's open, commits and
 close are another.
+
+Open, commit, close and slot are the recorder's own notes. They are in the recording and
+are never sent to a notary. What it gets of an open, a commit or a close is an entry.
+
+### Entry
+
+The one thing a recorder sends a notary:
+
+```
+Entry { author: b32, seq: u64, hash: b32 }
+id  = DH("boreal/3/entry", author || seq || hash)
+sig = the session key's signature over id
+```
+
+`hash` is the id of the session's block number `seq`, and `author` the session key. An entry isn't
+stored anywhere: whoever has the block can write it down again. In a recording the
+`sig` beside an open, a commit or a close is this one, and the `entry` link of a receipt is this id.
+The block names the one before it, so its hash covers everything up to it, and the notary
+needs neither that link nor the kind.
+
+(In a session of version 2, from before 2026-12-30, the recorder sent the signed block itself: its
+signatures are over the block's id, and its receipts link that. A verifier goes by the `version` in the open
+block and holds the session to that form throughout.)
 
 ### beacon
 An unpredictable public value. Two parties that observe the same pulse build
@@ -222,7 +246,7 @@ find out from it whether a hash they know was ever sent. (Receipts from before
 ### open
 ```
 links: tick × n     newest tick from each notary in use, n >= 1
-data { version: u8,      // 2
+data { version: u8,      // 3; 2 in older recordings
        mode: u8,         // 0 not declared, 1 direct, 2 reflected, 3 projected
        emitters: u8,     // bit 0 screen colour, bit 1 QR, bit 2 LED torch, bit 3 projected field,
                          // bit 4 the person is asked for actions, bit 5 the lower QR holds (EMIT_STEADY)
@@ -231,7 +255,7 @@ data { version: u8,      // 2
        nonce: b32,
        device: str }
 ```
-`session_id` is the id of the open block.
+`session_id` is the id of the open block, and so the hash in entry 0. That hash is all the notary sees of this.
 
 ### slot
 The recorder's mix: what the pattern for one challenge interval is made from.
@@ -249,7 +273,7 @@ data {}
 ```
 links: prev (the open block at seq 1), session,
        slot × n      slots that began in this segment, possibly none
-       init | video | init2 | video2 | imu | synthetic | depth   with len
+       init | video | init2 | video2 | imu | synthetic | depth | info   with len
 data { t_start_ms: u64 }
 ```
 `t_start_ms` is when the segment's film (or motion) begins; the film ends where the
@@ -279,7 +303,7 @@ seeds are one running mix that starts from the session: each pattern depends on
 every pattern, tick, receipt and recording before it, not only on its own links.
 
 The links close the loop. A tick contains the previous tick's hash, the receipts
-issued since, and the other notaries' heads; a receipt contains a commit's hash;
+issued since, and the other notaries' heads; a receipt covers a commit's hash;
 a commit contains the hash of what the cameras filmed while earlier patterns lit
 the scene. So the next pattern depends on what was filmed. The
 `latest` link names that commit directly, so a pattern visibly depends on the
@@ -618,8 +642,8 @@ rigid-body check measures; nothing else is drawn.
 | GET | `/v2/ticks?from=&limit=` | signed ticks, at most 1000 |
 | GET | `/v2/leaves?from=&limit=` | `{next, ticks: [{seq, leaves}]}`: the receipt ids under each tick that has any; `next` is where to go on |
 | GET | `/v2/stream` | server-sent events: `{tick, blocks}`, the signed tick and the beacon blocks it links for the first time |
-| GET | `/v2/live` | WebSocket: the client sends signed blocks in chain order without waiting; the server sends `{"receipt": …}` or `{"error": …}` for each and `{"tick": …, "blocks": […]}` for every tick |
-| POST | `/v2/entry` | signed `open`, `commit` or `close` block → signed receipt |
+| GET | `/v2/live` | WebSocket: the client sends entries in the order of their numbers without waiting; the server sends `{"receipt": …}` or `{"error": …}` for each and `{"tick": …, "blocks": […]}` for every tick |
+| POST | `/v2/entry` | entry → signed receipt |
 | GET | `/v2/block/{id}` | a tick, beacon or peer head of the last minutes |
 | GET | `/v2/beacons` | newest beacon block per source |
 | GET | `/v2/signatures` | `{beacon id: signature}`: what drand signed the beacons of the last minutes with |
@@ -627,10 +651,16 @@ rigid-body check measures; nothing else is drawn.
 | GET | `/v2/to/{key}/v2/...` | the same request to the notary with that key, for `info`, `head`, `block`, `beacons`, `signatures`, `peers`, `ticks` and `leaves` |
 | GET | `/v2/to/{key}/v2/live` | WebSocket: a recording made with that notary through this one |
 
-The notary verifies the entry's signature against its `author` and, for a
-session it has seen opened, that `seq` and `prev` extend the chain. A second
-block at a `seq` it has already accepted is refused with 409. Posting the same
-block again returns the same receipt.
+An entry is sent as
+
+```json
+{"author": "<session key, hex>", "seq": 18, "hash": "<block id, hex>", "sig": "<hex>"}
+```
+
+and with anything else in it is refused. The notary checks the signature and that the number is the next one of this
+key. Number 0 starts a session. For each number it takes one hash: another one is refused with 409, and the same
+entry again gets the same receipt for as long as the notary remembers it. That is what keeps a recording to one version of itself. The notary doesn't
+know which entry is the last.
 
 What a notary keeps. Anyone may send to a notary, so it is built to be useless as a
 place to store or publish things:
@@ -641,46 +671,46 @@ place to store or publish things:
   could neither choose nor predict. The log holds leaves and ticks and nothing else
   about entries.
 - To keep a session to one chain and to know a block sent again, a notary keeps a
-  journal apart from the log: for the newest 2048 blocks of each session their kind,
-  number and time, with tags of the ids made with its own secret. A session is dropped
-  from it ten minutes after its last block, and is off the disk within ten more. It holds
-  20,000 sessions and about a million blocks, one address 256 sessions and 125,000 blocks. When there is no
+  journal apart from the log: for the newest 2048 entries of each session their number
+  and time, with tags of key and entry made with its own secret. A session is dropped
+  from it ten minutes after its last entry, and is off the disk within ten more. It holds
+  20,000 sessions and about a million entries, one address 256 sessions and 125,000 entries. When there is no
   room for a new session, those not heard from for 30 seconds are dropped early, an
-  address's own first; a session in use never is. With many blocks about, only the newest
+  address's own first; a session in use never is. With many entries about, only the newest
   600 of a session are remembered. The
   salt is made with the same secret, so a receipt can be given again without having
   been kept.
 - One address (for IPv6, one /64) may use 1000 units a second, with four seconds'
-  worth at once. A block or a request is one, an open or a stream 50, and 50 ticks
+  worth at once. An entry or a request is one, a new session or a stream 50, and 50 ticks
   or their leaves one more; a recording needs about 150. Past that it is served more
   slowly, and a request that would wait over four seconds gets 503. An address may
   hold 64 recordings or streams and 128 connections of any kind. One on which nothing goes
-  either way for a minute is closed. A message may be 64 KB. An IPv6 /48 as a whole gets
+  either way for a minute is closed. A message may be 1 KB. An IPv6 /48 as a whole gets
   sixteen times what one address does.
-- Ticks keep their full rate for ten seconds after somebody connects or sends a
-  block. A tick takes about 110 bytes in the log and a block 33. Both count for the
+- Ticks keep their full rate for ten seconds after somebody connects or sends an
+  entry. A tick takes about 110 bytes in the log and an entry 33. Both count for the
   address that caused them: it may add 1 GB in a day, and everybody together 20 GB. As
   the 20 GB run out, what one address may use shrinks in proportion, so whoever used most is
   turned away first. What was used is forgiven evenly over a day. A new recording is
   taken only while a tenth of the address's share is left.
 - With less than 2 GB free on its disk a notary takes no new recordings, and with less than 1 GB no
-  blocks at all. It still ticks, slowly, and answers whoever checks a recording.
+  entries at all. It still ticks, slowly, and answers whoever checks a recording.
 - What peers, beacons and timestamp services answer is read up to 1 MB, and what is
   passed on of it is at most 16 KB.
 
 These numbers are the defaults; whoever runs a notary can change the rate, the daily amounts and the space kept free.
-A block refused for any of these reasons gets 503.
+An entry refused for any of these reasons gets 503.
 
 What this does not do:
 
 - When a leaf appeared, and how many did, is public, so a sender can write by how many
-  blocks it sends per tick: a reviewer got a 48-byte sentence through at 200 bits a
+  entries it sends per tick: a reviewer got a 48-byte sentence through at 200 bits a
   second. That is some 2 MB a day from one address, far less than what is refused.
 - Limits are per address. Many addresses together can still keep a notary busy, and
   recorders behind one address share its allowance. Five hundred that all write what they may
   leave a newcomer about 40 MB a day, enough for some twenty minutes of recording.
 - A notary that has dropped a session cannot say whether a bundle has all of it. A
-  bundle therefore counts as whole only if it ends in a `close` that enough notaries
+  bundle therefore counts as whole only if it ends in a `close` whose hash enough notaries
   received as soon after the last commit as commits are after each other, each of them
   having been there for the last pattern too. Without one, or with one
   made later, what it holds is proven and more may have followed (`closed` in the report).
@@ -696,41 +726,42 @@ Checking a receipt: a recording brings the path from it to the root of tick `seq
 make the root in it, and that the receipt's id is among them. Whoever asks does so for a
 range, so the notary does not learn which entry it is about.
 
-A recorder uses `/v2/live`. Commits are sent as they are made, so several may be
-in flight; their order on one connection is their chain order. `/v2/entry` and
+A recorder uses `/v2/live`. Entries are sent as the blocks are made, so several may be
+in flight, in the order of their numbers. `/v2/entry` and
 `/v2/stream` remain for simple clients and tests.
 
-A block the notary does not receipt is answered on `/v2/live` with
+An entry the notary does not receipt is answered on `/v2/live` with
 
 ```json
-{"error": {"id": "<block id, hex>", "status": 409, "message": "expected seq 7 extending the block before it", "next": 7}}
+{"error": {"id": "<entry id, hex>", "status": 409, "message": "expected number 7", "next": 7}}
 ```
 
 `status` is the HTTP status `POST /v2/entry` would have returned for the same
-block and `message` its error text. `id` is absent when the message could not
-be read as a signed block (`status` 400).
+entry and `message` its error text. `id` is absent when the message could not
+be read as an entry (`status` 400).
 
 | Status | Meaning | The recorder |
 |---|---|---|
-| 400, 413, 422 | the block is malformed or too large | gives up on that block |
+| 400, 413, 422 | the entry is malformed or too large | gives up on that entry |
 | 404 | the notary does not know the session, or has dropped it | goes back to `next`, which is 0 |
-| 409 with `next` | the notary has only the blocks before `next` | goes back to `next` |
-| 409 without | the key already opened another session, or this one is closed | gives up on that block |
-| 500 and above | the notary is in trouble or the address asks too much | keeps the block and tries again |
+| 409 with `next` | the notary has only the entries before `next` | goes back to `next` |
+| 409 without | the key has already begun a session: this is another number 0, or one the notary no longer remembers | gives up on that entry |
+| 500 and above | the notary is in trouble or the address asks too much | keeps the entry and tries again |
 
 Resending. A notary that lost the end of its log, or did not hear from a session for
-ten minutes, has forgotten blocks it receipted and refuses everything after them, so a
-recorder does not rely on a receipt meaning the block never has to be sent again:
+ten minutes, has forgotten entries it receipted and refuses everything after them, so a
+recorder does not rely on a receipt meaning the entry never has to be sent again:
 
-1. After every reconnect the recorder sends again, in chain order, the last 64
-   blocks that were already answered, then everything unanswered. For a block
+1. After every reconnect the recorder sends again, in order, the last 64
+   entries that were already answered, then everything unanswered. For an entry
    the notary still holds this returns the same receipt.
 2. Told to go back, it drops the connection, reconnects and sends from `next` on. If it is refused again before
-   anything new is receipted, or `next` lies beyond the refused block, that is final.
+   anything new is receipted, or `next` lies beyond the refused entry, that is final.
 
-A block sent again to a notary that had forgotten it gets a second receipt, with a
-later tick and time. Both stay in the bundle, and a verifier goes by the earlier one:
-it says when the block was there, the later only that it still was.
+An entry sent again to a notary that had forgotten it gets a second receipt, with a
+later tick and time. The first stays in the bundle. The second does only if a slot links it and the
+recorder still holds its tick. A verifier goes by the earlier one: it says when the hash was
+there, the later only that it still was.
 
 ### Forwarding
 
@@ -738,9 +769,9 @@ it says when the block was there, the later only that it still was.
 wherever a notary's URL is expected, except for `/v2/stream` and `POST /v2/entry`. What is sent there goes on to the
 notary with that key, and its answers come back unchanged.
 
-- The other notary sees this one's address instead of the caller's. It still sees the blocks, and so the key of the
+- The other notary sees this one's address instead of the caller's. It still sees the entries, and so the key of the
   session. The notary in between sees both.
-- Nothing can be changed on the way: blocks, receipts and ticks are all signed. The notary in between can only answer
+- Nothing can be changed on the way: entries, receipts and ticks are all signed. The notary in between can only answer
   with its own key, drop messages or delay them. The command-line recorder therefore checks that `info` returns the key
   in the URL; the apps don't yet.
 - Only notaries this one follows can be reached, only by the paths in the table, and only one step further. No header
@@ -793,7 +824,7 @@ capture.json    optional: what the recorder tells of its cameras, screen and clo
 `head` is the last block of the session chain. `blocks`, in any order, holds:
 
 - the session chain and every slot its commits link;
-- every receipt for a session block, from each notary;
+- every receipt for the entry of a session block, from each notary;
 - every tick linked by the open block, a slot or a receipt;
 - every beacon linked by a slot, and (recommended, for showing where the
   entropy came from) every beacon linked by an included tick.
@@ -833,7 +864,7 @@ in the notaries' logs. Each block names the one before it, so a receipt for one 
   it about one a second. It is never under 1. A stretch without such a commit has none drawn, and a notary that did not sign for the one drawn
   shows none there. If `every` is 1 or absent,
   all receipts are shown. A verifier that trusts other notaries than the recorder used mostly draws others, and will then find some missing.
-- `received` has one record for each receipt that is shown. `entry` is the block received, `notary` a key, `receipt` the
+- `received` has one record for each receipt that is shown. `entry` is the id of the entry received, `notary` a key, `receipt` the
   id of the signed receipt, and `path` the RFC 6962 path, from the leaf up, from leaf `index` to the root of the
   notary's tick number `tick`.
 - `ticks` holds the ticks needed that are not in `blocks`: those over the receipts shown; each notary's log from the
@@ -888,7 +919,7 @@ Structural (any verifier, offline). Check names are stable and appear in
 reports:
 
 1. `open`, `chain`: every block is well formed and every signature verifies
-   against its `author`. The session chain runs from `head` back to the open
+   against its `author`, for the session's blocks in the form its `version` says. The session chain runs from `head` back to the open
    block by `prev`, with contiguous `seq`. Slot `seq` is contiguous.
 2. `ticks`, `receipts`: ticks and receipts are signed by a trusted notary.
 3. `receipts.coverage`: every session block has a receipt from at least

@@ -86,17 +86,34 @@ pub fn chain(m: &Manifest) -> Option<Vec<&Signed>> {
     Some(out)
 }
 
+/// Which version of the protocol the session of a chain follows; the oldest if that cannot be told.
+pub fn session_version<'a>(mut blocks: impl Iterator<Item = &'a Block>) -> u8 {
+    let open = blocks.find_map(|b| b.open_data());
+    open.map_or(OLDEST_SESSION, |o| o.version)
+}
+
+/// For what a receipt can name as its entry, the id of the block that was meant.
+pub fn told(m: &Manifest) -> HashMap<Hash32, Hash32> {
+    let version = match chain(m) {
+        Some(chain) => session_version(chain.iter().map(|s| &s.block)),
+        None => session_version(m.blocks.iter().map(|s| &s.block)),
+    };
+    let ours = |b: &&Block| matches!(b.kind, kind::OPEN | kind::COMMIT | kind::CLOSE);
+    let blocks = m.blocks.iter().map(|s| &s.block).filter(ours);
+    blocks.map(|b| (b.told(version), b.id())).collect()
+}
+
 /// By block and notary. Of two receipts for one block the first says when it was there.
 type Receipts<'a> = HashMap<(Hash32, Hash32), (Hash32, &'a Block)>;
 
 fn first_receipts(m: &Manifest) -> Receipts<'_> {
-    let mut out = Receipts::new();
+    let (mut out, told) = (Receipts::new(), told(m));
     for s in m.blocks.iter().filter(|s| s.block.kind == kind::RECEIPT) {
-        let Some(entry) = s.block.link(rel::ENTRY) else {
+        let Some(entry) = s.block.link(rel::ENTRY).and_then(|id| told.get(&id)) else {
             continue;
         };
         let this = (s.id(), &s.block);
-        let first = out.entry((entry, s.block.author)).or_insert(this);
+        let first = out.entry((*entry, s.block.author)).or_insert(this);
         if (this.1.time_ms, this.0) < (first.1.time_ms, first.0) {
             *first = this;
         }

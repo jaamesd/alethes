@@ -273,13 +273,13 @@ public final class FastSession: @unchecked Sendable {
         try chain.sync {
             let ticks = notaries.compactMap { $0.tick?.id }
             guard !ticks.isEmpty else { throw ProtoError("no notary delivered a tick") }
-            let open = Signed(signing: .open(author: key.publicKey, timeMs: nowMs(), ticks: ticks, data: OpenData(
-                version: Proto.version, mode: config.mode, emitters: config.emitters, slotMs: config.slotMs, segmentMs: config.segmentMs,
-                nonce: .random(), device: config.device)), with: key)
+            let open = Block.open(author: key.publicKey, timeMs: nowMs(), ticks: ticks, data: OpenData(
+                version: Proto.sessionVersion, mode: config.mode, emitters: config.emitters, slotMs: config.slotMs, segmentMs: config.segmentMs,
+                nonce: .random(), device: config.device))
             wantedTicks.formUnion(ticks)
-            id = open.id
-            prevSeed = open.id
             append(open)
+            id = blocks[0].id
+            prevSeed = id
         }
         // its own time: a slow first tick must not leave none for the answer
         try await wait(until: Timeline.now + patience) { [self] in notaries.filter { $0.receipt != nil }.count >= needed }
@@ -451,7 +451,7 @@ public final class FastSession: @unchecked Sendable {
         guard !parts.isEmpty else { return }
         for p in parts { files[p.link.id.hex] = p.name }
         let now = nowMs()
-        append(Signed(signing: .commit(author: key.publicKey, seq: UInt64(seq), timeMs: now, prev: blocks.last!.id, session: id, slots: [], raw: parts.map(\.link), tStartMs: now), with: key))
+        append(.commit(author: key.publicKey, seq: UInt64(seq), timeMs: now, prev: blocks.last!.id, session: id, slots: [], raw: parts.map(\.link), tStartMs: now))
         store(parts.map { ($0.name, $0.data) })
     }
 
@@ -473,9 +473,9 @@ public final class FastSession: @unchecked Sendable {
         let name = String(format: "imu_%06d.bin", seq)
         files[link.id.hex] = name
         let start = timeline.wallMs(first.t)
-        append(Signed(signing: .commit(
+        append(.commit(
             author: key.publicKey, seq: UInt64(seq), timeMs: max(start, timeline.wallMs(Timeline.now)),
-            prev: blocks.last!.id, session: id, slots: [], raw: [link], tStartMs: start), with: key))
+            prev: blocks.last!.id, session: id, slots: [], raw: [link], tStartMs: start))
         motionCommits += 1
         motion[seq] = (first.t, links.count)
         store([(name, data)])
@@ -530,7 +530,7 @@ public final class FastSession: @unchecked Sendable {
         let block = Block.commit(
             author: key.publicKey, seq: seq, timeMs: max(start, timeline.wallMs(Timeline.now)),
             prev: blocks.last!.id, session: id, slots: slots[linked].map(\.id), raw: raw, tStartMs: start)
-        append(Signed(signing: block, with: key))
+        append(block)
         traceAt[Int(seq)] = traces.count
         traces.append(FrameTrace(
             commit: seq, camera: f.camera, pts: f.pts, bytes: f.bytes.count, submitted: f.submittedAt, encoded: f.encodedAt,
@@ -542,11 +542,14 @@ public final class FastSession: @unchecked Sendable {
     // confined to `disk`
     private var diskError: String?
 
-    private func append(_ s: Signed) {
-        order[s.id] = blocks.count
+    // Returns what the notaries were told of it by.
+    @discardableResult private func append(_ block: Block) -> Hash32 {
+        let (s, entry) = Signed.telling(block, with: key)
+        order[entry.id] = blocks.count
         blocks.append(s)
-        let text = String(decoding: Wire.encode(s), as: UTF8.self)
-        for l in links { l.send(s, text) }
+        let text = entry.json
+        for l in links { l.send(entry, text) }
+        return entry.id
     }
 
     // MARK: what arrives
@@ -578,7 +581,7 @@ public final class FastSession: @unchecked Sendable {
             motion[at0] = m.waiting > 1 ? (m.oldest, m.waiting - 1) : nil
             if m.waiting == 1 { motionLatency.append(at - m.oldest) }
         }
-        let held: NotaryState.Held = (at0, r.id, entry, at, r.block.timeMs)
+        let held: NotaryState.Held = (at0, r.id, blocks[at0].id, at, r.block.timeMs)
         if tickStore[tick] != nil { notaries[n].hold(held) } else { notaries[n].early.append((tick, held)) }
         notaries[n].pair(maxAgeMs: config.maxReceiptAgeMs)
         prepare()
@@ -631,14 +634,12 @@ public final class FastSession: @unchecked Sendable {
             untold = "the cameras and the screen could not be described: \(error)"
         }
         self.info([Verifier.capturePart + info])
-        let closeId: Hash32 = await onChain { [self] in
+        let closeEntry: Hash32 = await onChain { [self] in
             commitInfos()
             isClosed = true
             // slots that went up after the last primary frame were never committed
             slots.removeLast(slots.count - linkedSlots)
-            let s = Signed(signing: .close(author: key.publicKey, seq: UInt64(blocks.count), timeMs: nowMs(), prev: blocks.last!.id, session: id), with: key)
-            append(s)
-            return s.id
+            return append(.close(author: key.publicKey, seq: UInt64(blocks.count), timeMs: nowMs(), prev: blocks.last!.id, session: id))
         }
         let soon = Timeline.now + drain, last = Timeline.now + max(drain, patience)
         var kept = false
@@ -647,7 +648,7 @@ public final class FastSession: @unchecked Sendable {
             for l in links { left += await l.unsettled() }
             if left == 0 { break }
             if !kept, Timeline.now >= soon {
-                try write(await onChain { [self] in manifest(closeId) }, info)
+                try write(await onChain { [self] in manifest(closeEntry) }, info)
                 kept = true
             }
             try await Task.sleep(for: .milliseconds(5))
@@ -658,17 +659,17 @@ public final class FastSession: @unchecked Sendable {
             links.map { l in Dictionary(receipts.filter { $0.block.author == l.key && tickStore[$0.block.link(Rel.tick)!] == nil }.map { ($0.block.link(Rel.tick)!, $0.block.seq) }, uniquingKeysWith: { a, _ in a }) }
         }
         if missing.contains(where: { !$0.isEmpty }) {
-            if !kept { try write(await onChain { [self] in manifest(closeId) }, info) }
+            if !kept { try write(await onChain { [self] in manifest(closeEntry) }, info) }
             await withTaskGroup(of: Void.self) { g in
                 for (l, m) in zip(links, missing) where !m.isEmpty { g.addTask { await self.fetchTicks(l, m) } }
             }
         }
         stopSources()
 
-        let manifest: Manifest = await onChain { [self] in manifest(closeId) }
+        let manifest: Manifest = await onChain { [self] in manifest(closeEntry) }
         let found: SessionSummary = await onChain { [self, summary] in
             var s = counted(summary)
-            if manifest.head != closeId { s.notes.append("no notary accepted the close") }
+            if manifest.head != blocks.last!.id { s.notes.append("no notary accepted the close") }
             s.notes += refusals.sorted { $0.key < $1.key }.map { "\(links[$0.key].endpoint.url): \($0.value.count) refused, first \($0.value.first)" }
             let lost = wantedTicks.filter { tickStore[$0] == nil }.count
             if lost > 0 { s.notes.append("\(lost) ticks were named but never published; receipts under them are left out") }
@@ -705,8 +706,8 @@ public final class FastSession: @unchecked Sendable {
     }
 
     // The recording as far as it is confirmed now.
-    private func manifest(_ closeId: Hash32) -> Manifest {
-        let closed = receipts.contains { $0.block.link(Rel.entry) == closeId }
+    private func manifest(_ closeEntry: Hash32) -> Manifest {
+        let closed = receipts.contains { $0.block.link(Rel.entry) == closeEntry }
         let own = closed ? blocks : Array(blocks.dropLast())
         // a receipt under a tick that was never published proves nothing
         let good = receipts.filter { tickStore[$0.block.link(Rel.tick)!] != nil }

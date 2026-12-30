@@ -428,7 +428,7 @@ mod tests {
         assert_eq!(roughtime_signed(cloudflare, &exchange), Some(true));
         assert_eq!(roughtime_signed("roughtime/elsewhere", &exchange), None);
         // what is not signed can be changed, but then the answer still says the same
-        for at in (request.len() + 12..exchange.len()) {
+        for at in request.len() + 12..exchange.len() {
             let mut changed = exchange.clone();
             changed[at] ^= 1;
             if roughtime_signed(cloudflare, &changed) == Some(true) {
