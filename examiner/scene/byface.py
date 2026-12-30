@@ -1,11 +1,6 @@
 """Where the mirror stands, by the face: one camera films it, the other its image, and half way between the two stands the glass. A phone held still
 before a mirror that fills its picture has little else to tell it by. Good to about a tenth of the distance, as faces are not all one size."""
 
-import os
-import sys
-
-sys.path[0] = os.path.dirname(os.path.dirname(os.path.abspath(__file__))) if sys.path[0].endswith("scene") else sys.path[0]
-
 import cv2
 import numpy as np
 

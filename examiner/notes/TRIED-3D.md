@@ -805,3 +805,35 @@ The page drew the room in the glass dark and hazy in one clip. Neither the light
 The person got darker by accident before: the smear lay over them too. Their light had been measured on the head alone; the body, which the phone shades, now has its own.
 
 Light with a free shift cost the bright room 0.8 dB, because the page clips dark pieces one by one; the shift is held near nothing.
+
+## A whole person, instead of patches
+
+From the front the person looked right, and from the side torn: gaps, flecks of hair, stumps for hands. What no picture shows cannot be fitted, and filling it in from beside left flat skin. `pick`, `person`, `drawface`,
+`facemarks` and `dress` now start the body from a whole person that LHM++ makes of up to 15 pictures of the clip, and `net.py` fits that one to the film.
+
+| dB, frames kept out, person, one clip | rear, direct | rear, in the glass | front, direct | front, in the glass | drawn |
+|---|---|---|---|---|---|
+| from the pictures alone | 21.2 | 24.2 | 23.2 | 22.9 | 0.97 |
+| whole person, pieces free, 6000 steps | 21.2 | 24.3 | 23.0 | 23.8 | 0.97 |
+| whole person, pieces held, 2500 steps | 21.7 | 22.9 | 23.1 | 22.6 | 0.98 |
+
+- **The scores do not see it.** They are of the phone's own cameras. The free pieces score best and fray when seen from the side, so they are held: 4 mm, 6 on the head.
+- **Skin on the shirt.** Pieces of the shirt behind an arm that lay a little off took its colour. The body keeps near its learned colour now, once that has the film's light: over patches of 12 cm, and one light for each whole hand. Over 3 cm fingers came out in the colour of what they were held before.
+- **Dropped on the way to the page.** `netexport.py` left out what no picture had been taken towards, which is what the learned person is for, and moved fingers by up to 5 cm onto the phone. Neither is done to a whole person.
+- **Cutting a piece in four** drew it 33 to 76 % off what it was, depending on how solid. Wider parts with less in each are 16 to 23 % off for all but the most solid.
+- **A bare chest** is left as filmed, and so is one that cannot be told. Told by the colour of face and chest: 0.05 apart when bare, 0.43 and 0.68 in a shirt, limit 0.25.
+
+## A shirt taken for a finger on the lens
+
+A plain shirt has a flat inside and a rim that stays, as a finger on the lens has, and up to 18 % of the picture was thrown away. A finger is never sharp. How sharp the rim is beside the broad change of light over it: 1.1 to 1.3 for
+three fingers, 2.4 for a drawn one, 3.3 and more for two shirts, 3.4 for a hard edge; limit 2.8. Measured on the rim as found, to a cell of 8 pixels, the same edge passed or not by where it lay: 0.6 or 2.6. It is taken at its sharpest within 4 of those quarter cells now.
+
+## A mirror 7 cm away
+
+A phone held still for five seconds before a mirror that fills the rear picture: the front camera has the face, the rear one its image, no code is ever in view and no point of the room is seen both ways. Nothing told how far the
+glass is, and the solve put it at 6.5 cm; the room then had no pieces and the head's fit ended in no number. Two things tell it now.
+
+- **The face** (`byface.py`): half way between it and its image stands the glass. On six clips where the codes or the room tell the distance it is off by 0.3, 0.8, 0.9, 1.5, 1.9 and 3.3 cm. In that one it says 18. It is given a tenth of the distance as leeway, so the codes outweigh it, and it confirms a mirror when the image lies within 12 % of its place: 2 to 8 % where the solve was right, 21 % where it was wrong.
+- **The light beside the lens** has a fixed place on the phone. Let free, it came out at 17 to 18 mm across in three clips, and at 8 in this one, since light and glass can be moved together. It is held now, and the focal length kept nearer to what the phone tells.
+
+That clip has its glass at 17 cm. The others kept theirs, with the same errors in pixels.
