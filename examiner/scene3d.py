@@ -737,7 +737,7 @@ def stop_all():
 
 
 def run(venv, *command):
-    env = dict(os.environ, HF_HUB_OFFLINE="1", PYTORCH_ENABLE_MPS_FALLBACK="1", OMP_NUM_THREADS=os.environ.get("OMP_NUM_THREADS", "8" if command[0] in WIDE else "4"), VECLIB_MAXIMUM_THREADS=os.environ.get("VECLIB_MAXIMUM_THREADS", "4"))
+    env = dict(os.environ, HF_HUB_OFFLINE="1", PYTORCH_ENABLE_MPS_FALLBACK="1", OMP_NUM_THREADS=os.environ.get("OMP_NUM_THREADS", "12" if command[0] in WIDE else "4"), VECLIB_MAXIMUM_THREADS=os.environ.get("VECLIB_MAXIMUM_THREADS", "4"))
     p = subprocess.Popen([os.path.join(HERE, venv, "bin", "python"), os.path.join(HERE, command[0]), *command[1:]], stdout=sys.stderr, stderr=subprocess.PIPE, text=True, env=env)
     RUNNING.add(p)
     ran = 0.0
@@ -768,10 +768,10 @@ STAGES = [("stretch.json", ".venv-vitals", find), ("times.npy", ".venv-scene", f
 WIDE = ("scene/path.py", "scene/wallpath.py", "scene/tiewall.py")  # these are all matching of pictures, on the processor
 # The whole recording from both cameras: programs in scene/, each reading what the ones before it left in the
 # folder. Those marked False only make the person better, each building on the one before; those marked None stand
-# alone. The scene goes on without either. Those in BESIDE need the pictures alone, and run beside the rest until it needs them.
+# alone. The scene goes on without either. Those in BESIDE run beside the rest, from the first program named there until the second needs them.
 WHOLE = [
-    (".venv", "scene/film.py", True), (".venv-vitals", "scene/marks.py", True), (".venv", "scene/codes.py", None), (".venv-scene", "scene/people.py", True),
-    (".venv-scene", "scene/path.py", True), (".venv-scene", "scene/tie.py", True), (".venv-scene", "scene/wallpath.py", None), (".venv-scene", "scene/tiewall.py", None),
+    (".venv", "scene/film.py", True), (".venv-vitals", "scene/marks.py", True), (".venv", "scene/codes.py", None), (".venv-scene", "scene/people.py", True), (".venv-scene", "scene/parts.py", None),
+    (".venv-scene", "scene/path.py", True), (".venv-scene", "scene/tie.py", True), (".venv-scene", "scene/wallpath.py", None), (".venv-scene", "scene/tiewall.py", None), (".venv-scene", "scene/even.py", None),
     (".venv-vitals", "scene/head.py", True),
     (".venv", "scene/depth.py", True), (".venv-scene", "scene/scale.py", True), (".venv-scene", "scene/reflected.py", None),
     (".venv-scene", "scene/wallside.py", None),
@@ -779,14 +779,14 @@ WHOLE = [
     (".venv-david", "scene/relief.py", False), (".venv-scene", "scene/track.py", False),
     (".venv-scene", "scene/fit.py", True), (".venv-scene", "scene/export.py", True),
 ]
-BESIDE = {"scene/codes.py": "scene/tie.py", "scene/depth.py": "scene/scale.py"}
+BESIDE = {"scene/codes.py": ("scene/film.py", "scene/tie.py"), "scene/depth.py": ("scene/film.py", "scene/even.py"), "scene/parts.py": ("scene/people.py", "scene/even.py")}
 # Both cameras as one rig, the mirror as more cameras: better wherever it works, and nothing in it assumes a head. The
 # mouth and eyes come out better in fit.py, so join.py puts that head on this body. Without the rig, or below WORTH_SHOWING, all of it is fit.py's.
 HELD = os.environ.get("ALETHES_HELD_ROOM", "1") != "0"  # the room by room.py; 0 leaves it to fit.py, as before
-RIG = [(".venv-scene", "scene/parts.py"), (".venv-scene", "scene/views.py"), *[(".venv-scene", "scene/room.py")] * HELD, (".venv-scene", "scene/stand.py"), (".venv-body", "scene/bodies.py"), (".venv-pose", "scene/hands.py"), (".venv-scene", "scene/bodyfit.py"), (".venv-scene", "scene/lay.py"), (".venv-scene", "scene/net.py"), (".venv-scene", "scene/netexport.py")]
+RIG = [(".venv-scene", "scene/views.py"), *[(".venv-scene", "scene/room.py")] * HELD, (".venv-scene", "scene/stand.py"), (".venv-body", "scene/bodies.py"), (".venv-pose", "scene/hands.py"), (".venv-scene", "scene/bodyfit.py"), (".venv-scene", "scene/lay.py"), (".venv-scene", "scene/net.py"), (".venv-scene", "scene/netexport.py")]
 EXTRA = ("scene/bodies.py", "scene/bodyfit.py", "scene/lay.py")  # without the skeleton the body goes as one piece from the shoulders down
 COVER = 0.7  # how much of the person must be drawn: in the dark an empty picture is nearly right
-BETTER = {"scene/parts.py": "the outlines are used as they are", "scene/hands.py": "the body model's own hands are used", "scene/room.py": "fit.py makes the room as well"}  # each only makes the pictures say more
+BETTER = {"scene/hands.py": "the body model's own hands are used", "scene/room.py": "fit.py makes the room as well"}  # each only makes the pictures say more
 # net.py makes the body alone: trained against fit.py's room, its own hung loose in every recording. Only where fit.py has nothing to show does it make one.
 OWN_ROOM = [("scene/net.py", "alone=0", "steps=12000"), ("scene/glassmap.py",), ("scene/netexport.py",)]
 SHOWN = ("wall.jpg", "wallmask.png", "scene.bin", "scene.json")
@@ -924,10 +924,10 @@ def whole(d, w, flat):
         skip = skip or needed is False
         log(f"{program} left out: {e}")
 
-    with ThreadPoolExecutor(3) as pool:
+    with ThreadPoolExecutor(4) as pool:
         new = lambda: bool(other and other.result())
         for venv, program, needed in WHOLE:
-            for late in [q for q, until in BESIDE.items() if until == program and q in beside]:
+            for late in [q for q, (_, until) in BESIDE.items() if until == program and q in beside]:
                 try:
                     beside.pop(late).result()
                 except (SystemExit, OSError) as e:
@@ -951,8 +951,7 @@ def whole(d, w, flat):
                 if why := failed(program, needed, e):
                     files = with_room(w) if new() else None
                     return files, None if files else why
-            if program == "scene/film.py":
-                beside = {q: pool.submit(step, w, v, q, *more(q)) for v, q, _ in WHOLE if q in BESIDE}
+            beside |= {q: pool.submit(step, w, v, q, *more(q)) for v, q, _ in WHOLE if q in BESIDE and BESIDE[q][0] == program and not (flat and q == "scene/parts.py")}  # the parts serve the rig alone
         body = new()
     with open(os.path.join(w, "fit", "scene.json")) as f:
         made = json.load(f)

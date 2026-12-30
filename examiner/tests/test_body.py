@@ -64,6 +64,7 @@ for i in range(n):
             B[k].append(v)
 V, B = {k: np.array(v) for k, v in V.items()}, {k: np.array(v) for k, v in B.items()}
 B.update(names=np.array(names), parents=parents, rest=rest)
+V["t"] = np.arange(n) / 15
 h = names.index("head")
 headR = G[:, h] @ Ro.from_euler("x", 0.2).as_matrix()
 headC = true[:, h] + np.einsum("nij,j->ni", headR, [0, 0.03, 0.06])
@@ -74,7 +75,8 @@ print(f"joints off by cm: all {np.median(off):.2f}, arms {np.median(off[:, arms]
 assert np.median(off[:, arms]) < 1.5 and np.percentile(off[:, arms], 90) < 4 and set(sides.values()) == {"R"}
 
 # the same with the other model's arms read 9 cm off, and points of hands to put them right: the phone in the right hand, a fifth of the pictures wild
-from bodyfit import holder
+from bodyfit import holder, inside
+from frame import edge_map
 
 far = dict(B, j2d=B["j2d"].copy())
 low = [k for k, b in enumerate(names) if b.split(".")[0] in ("lowerarm01", "lowerarm02", "wrist")]
@@ -104,6 +106,20 @@ for h_ in (None, H):
 print(f"lower arms off by cm: {errors[0]:.2f} without the hands' points, {errors[1]:.2f} with them; held by {held}")
 assert min(kept, key=lambda s: kept[s][1]) == "R" and set(held.values()) == {"R"} and errors[1] < 2 and errors[1] < 0.5 * errors[0]
 
+# the free arm read as held out in every picture, its wrist's distance measured in half of them
+H0, L0 = dict(H, s=np.where(np.isin(np.arange(133), [5, 7, 9, *range(91, 112)]), 0, H["s"])), [k for k, b in enumerate(names) if b.split(".")[0] in arm[2:] and b.endswith(".L")]
+out = dict(B, rot=B["rot"].copy(), j2d=B["j2d"].copy())
+for q in np.flatnonzero(V["mirror"]):
+    out["rot"][q][L0] = V["R"][q] @ Ro.from_euler("x", 0.9).as_matrix() @ V["R"][q].T @ out["rot"][q][L0]
+wl = names.index("wrist.L")
+deep = np.array([(k, 0, 2, ((true[V["i"][q], wl] - V["C"][q]) @ V["R"][q].T)[2] + rng.normal(0, 0.02), 0.06) for k, q in enumerate(H["q"]) if k % 2])
+wrong = []
+for d_ in (None, deep):
+    _, a4, _, _ = fit(out, V, (headR, headC), (pr, pc, np.ones(n, bool)), hold, steps=600, hands=dict(H0, s=np.where(H0["s"] > 0, H0["s"], 2.6 * (np.arange(133) == 9))), middle=middle, deep=d_, say=lambda *x, **y: None)
+    wrong.append(np.median(100 * np.abs(a4 - true)[:, wl, 2]))
+print(f"free wrist's distance off by cm: {wrong[0]:.1f} as guessed, {wrong[1]:.1f} with learned depth")
+assert wrong[1] < 4 and wrong[1] < 0.5 * wrong[0]
+
 # places on it: to rest and back again
 skin = np.concatenate([rest[k, :3, 3] + rng.normal(0, 0.03, (60, 3)) for k in range(len(names))]) * size
 turn = g2 @ rest[None, :, :3, :3].transpose(0, 1, 3, 2)
@@ -119,6 +135,25 @@ one = np.array([names[k].startswith(("wrist", "head", "lowerarm02")) for k in ow
 print(f"to rest and back: {1000 * np.median(np.linalg.norm(z - x, axis=1)):.1f} mm; {1000 * np.median(np.linalg.norm(y - skin, axis=1)[one]):.1f} mm from where it was at rest")
 assert np.median(np.linalg.norm(z - x, axis=1)) < 0.004 and np.median(np.linalg.norm(y - skin, axis=1)[one]) < 0.02
 # the phone goes from the left hand to the right half way, and is held by one hand in the other recording
+rim = {k: v.copy() for k, v in H.items()}
+rim["kp"][:, 112] = [715, 640]  # the wrist lies outside the picture, and is put on its rim
+rim["kp"][::2, 129] = [-595, 600]
+rim["s"][:, 112] = 0
+rim["s"][::2, 129] = 0  # as inside() has it
+edge = holder(V, rim, (pr, pc, np.ones(n, bool)), hold, 0, middle)
+print({k: (np.round(100 * v[0][[0, 5, 9, 13, 17]], 1).tolist(), round(100 * v[1], 1), v[2]) for k, v in edge.items()}, np.round(100 * kept["R"][0][[0, 5, 9, 13, 17]], 1).tolist())
+assert "R" in edge and np.isnan(edge["R"][0][0]).all() and np.linalg.norm(edge["R"][0][[5, 9, 13]] - kept["R"][0][[5, 9, 13]], axis=1).max() < 0.015, "points on the rim have no say in where the phone is held"
+assert (changed_hands(hold, V, rim, (pr, pc, np.ones(n, bool)), middle) == changed_hands(hold, V, H, (pr, pc, np.ones(n, bool)), middle)).all(), "nor in which hand it is"
+y_, x_ = np.mgrid[0:1280, 0:720]
+film = (x_ - 360) ** 2 / 340**2 + (y_ - 640) ** 2 / 600**2 < 1  # what was filmed ends in a curve
+at_ = np.stack([rng.uniform(-50, 770, (2, 133)), rng.uniform(-50, 1330, (2, 133))], 2)
+told = inside(dict(kp=at_, s=np.full((2, 133), 4.0)), np.stack([edge_map(film)] * 2))["s"] > 0
+far = lambda a, b: (at_[..., 0] - 360) ** 2 / a**2 + (at_[..., 1] - 640) ** 2 / b**2 < 1
+assert not (told & ~far(335, 595)).any() and told[far(320, 580)].all(), "the rim is that of what was filmed, curved as it is"
+assert (inside(dict(kp=at_, s=np.full((2, 133), 4.0)))["s"] > 0).sum() > told.sum(), "without its edge the picture's own counts"
+print("ok  points on the rim")
+
+
 def held(which):
     m = 40
     V_ = dict(R=np.repeat(np.diag([1.0, -1, -1])[None], m, 0), C=np.tile([0, 0, 1.0], (m, 1)), K=np.repeat(K[None], m, 0), i=np.arange(m), mirror=np.ones(m, bool), t=np.arange(m) / 15)

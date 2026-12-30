@@ -19,7 +19,7 @@ for f in ("rgb", "person", "use", "depth"): os.makedirs(f"{out}/{f}", exist_ok=T
 P, Z, S, T, E, Sc = (np.load(f"{w}/{q}.npz") for q in ("poses", "marks", "side", "times", "deep", "scale"))
 cams = [str(c) for c in P["cams"]]; n = P["C"].shape[1]; H, W = 1280, 720; mir = len(P["mirror"]) > 0
 from mirror import Mirror, BODY
-from frame import filmed, lens_cover, zooms
+from frame import edge_map, filmed, lens_cover, zooms
 shrunk = zooms(T, P, S, cams)
 G = Mirror(w) if mir else None
 m, d = (G.m, G.d) if mir else (np.zeros(3), 0.0)
@@ -68,14 +68,15 @@ for j, c in enumerate(cams):
         clear = filmed(shrunk[j, i], Z[c + "_k"][:2, 2], (W0, H0), cover=COVER[c]); use &= clear; p = np.where(clear, p, 0).astype(p.dtype)
         im, p, use = un(im), un(p), (un(use.astype(np.uint8) * 255, cv2.INTER_NEAREST) > 127) & ~outside
         z = None if z is None else un(z.astype(np.float32))
+        film = (un(clear.astype(np.uint8), cv2.INTER_NEAREST) > 0) & ~outside  # beyond it only its last pixels are repeated
         R, C = P["R"][j, i].T, P["C"][j, i]; Kv = K2.copy()
         if not direct:
             im, p, use = im[:, ::-1], p[:, ::-1], use[:, ::-1]; z = None if z is None else z[:, ::-1]
-            R, C = F @ R @ M, C - 2 * (C @ m - d) * m; Kv[0, 2] = W - Kv[0, 2]
+            R, C = F @ R @ M, C - 2 * (C @ m - d) * m; Kv[0, 2] = W - Kv[0, 2]; film = film[:, ::-1]
         if not direct and part is not None: use &= ~(un(((part == 100) * 255).astype(np.uint8))[:, ::-1] > 60)  # the chair turns with them, and is neither room nor person
         if use.mean() < 0.05: continue
         cv2.imwrite(f"{out}/rgb/{name}.png", im); cv2.imwrite(f"{out}/person/{name}.png", p); cv2.imwrite(f"{out}/use/{name}.png", use.astype(np.uint8) * 255)
         if z is not None: np.save(f"{out}/depth/{name}.npy", np.where(use & (z < 11.5), z, 0)[::2, ::2].astype(np.float16))
-        rows.append(dict(name=name, cam=j, i=i, mirror=not direct, apart=apart, R=R, C=C, K=Kv, seen=int(P["seen"][:, i].max()), own=int(P["seen"][j, i]), has=bool((p > 127).mean() > 0.004)))
+        rows.append(dict(name=name, edge=edge_map(film), cam=j, i=i, mirror=not direct, apart=apart, R=R, C=C, K=Kv, seen=int(P["seen"][:, i].max()), own=int(P["seen"][j, i]), has=bool((p > 127).mean() > 0.004)))
 np.savez(f"{out}/views.npz", **{k: np.array([r[k] for r in rows]) for k in rows[0]}, t=T["t"], tb=T["tb"], cams=cams, mirror_plane=P["mirror"], down=P["down"], pts=P["pts"])
 print(len(rows), "views", {(c, q): sum(r["cam"] == j and r["mirror"] == q for r in rows) for j, c in enumerate(cams) for q in (False, True)}, "use", round(float(np.mean([cv2.imread(f"{out}/use/{r['name']}.png", 0).mean() / 255 for r in rows if r["mirror"]] or [0])), 2))

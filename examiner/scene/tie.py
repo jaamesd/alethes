@@ -9,7 +9,6 @@ import sys
 sys.path[0] = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 import sys, time, numpy as np
 from scipy.spatial.transform import Rotation as Ro
-from scipy.optimize import least_squares
 from scipy.sparse import lil_matrix, csr_matrix
 
 w = sys.argv[1]
@@ -244,17 +243,25 @@ def read(x, c, uv):  # how long after the middle of the picture each place in it
     return r[:, 0] * (uv[:, 0] / Wc[c] - 0.5) + r[:, 1] * (uv[:, 1] / Hc[c] - 0.5)
 
 
+def unturned(v, y):
+    """Each y as seen after the turn v: Ro.from_rotvec(v).inv().apply(y), without a matrix for each"""
+    a = np.sqrt((v * v).sum(1))
+    u = np.stack([v[:, 1] * y[:, 2] - v[:, 2] * y[:, 1], v[:, 2] * y[:, 0] - v[:, 0] * y[:, 2], v[:, 0] * y[:, 1] - v[:, 1] * y[:, 0]], 1)
+    uu = np.stack([v[:, 1] * u[:, 2] - v[:, 2] * u[:, 1], v[:, 2] * u[:, 0] - v[:, 0] * u[:, 2], v[:, 0] * u[:, 1] - v[:, 1] * u[:, 0]], 1)
+    return y - np.sinc(a / np.pi)[:, None] * u + (0.5 * np.sinc(a / (2 * np.pi)) ** 2)[:, None] * uu
+
+
 def look(x, c, i, X, uv=None):
     s = x[: O * n].reshape(n, O)
-    R = Gc[c, i] @ Ro.from_rotvec(np.where(isb[c][:, None], s[i, 9:12], s[i, 6:9])).as_matrix()
-    Rf = Gc[0, i] @ Ro.from_rotvec(s[i, 6:9] * 0).as_matrix()
-    C = s[i, :3] + isb[c][:, None] * np.einsum("nij,j->ni", Rf, x[a0 : a0 + 3])
-    C = C + s[i, 3:6] * (isb[c] * LATER[i])[:, None]
+    # one turn a picture, however many points were seen in it
+    turns = np.stack([Gc[k] @ Ro.from_rotvec(s[:, 9:12] if isb[k] else s[:, 6:9]).as_matrix() for k in range(len(cams))])
+    centres = np.stack([s[:, :3] + isb[k] * (Gc[0] @ x[a0 : a0 + 3] + s[:, 3:6] * LATER[:, None]) for k in range(len(cams))])
+    d = X - centres[c, i]
     if uv is not None and RS:
         dt = read(x, c, uv)[:, None]
-        R = R @ Ro.from_rotvec(Wc3[c, i] * dt).as_matrix()
-        C = C + s[i, 3:6] * dt
-    y = np.einsum("nji,nj->ni", R, X - C)
+        y = unturned(Wc3[c, i] * dt, np.einsum("nji,nj->ni", turns[c, i], d - s[i, 3:6] * dt))
+    else:
+        y = np.einsum("nji,nj->ni", turns[c, i], d)
     z = np.where(abs(y[:, 2]) < 1e-3 * size, 1e-3 * size, y[:, 2])
     a = y[:, 0] / z
     b = y[:, 1] / z
@@ -388,11 +395,51 @@ for q in range(4):
 S[r0 + 7, a0 + 6] = 1
 for q in range(12):
     S[r0 + 8 + q, a0 + 14 + q] = 1
-from scipy.optimize._numdiff import approx_derivative, group_columns
+from concurrent.futures import ThreadPoolExecutor
+
+from scipy.optimize._numdiff import group_columns
 
 S = S.tocsr()
+S.sort_indices()
 gr = group_columns(S)
+ROW = np.repeat(np.arange(S.shape[0]), np.diff(S.indptr))
+BY = [np.flatnonzero(gr[S.indices] == g) for g in range(gr.max() + 1)]
+AT_ONCE = ThreadPoolExecutor(6)
 npx = 2 * nd + 2 * nv + 2 * nq + 2 * nl_
+
+
+def slopes(x, e):
+    """The derivative of res by differences: the unknowns of a group share no residual, and the groups are told at the same time"""
+    h = np.finfo(float).eps ** 0.5 * np.where(x >= 0, 1.0, -1.0) * np.maximum(1.0, np.abs(x))
+    h = (x + h) - x
+    values = np.empty(S.nnz)
+
+    def group(g):
+        k = BY[g]
+        d = res(x + np.where(gr == g, h, 0.0)) - e
+        values[k] = d[ROW[k]] / h[S.indices[k]]
+
+    list(AT_ONCE.map(group, range(gr.max() + 1)))
+    return csr_matrix((values, S.indices, S.indptr), shape=S.shape)
+
+
+def stepped(H, b, more):
+    """(H + more on its diagonal) \\ b. No residual holds two points, so each point is solved for by itself given the rest, and only the rest needs a full solve"""
+    pts_, rest = slice(O * n, a0), np.r_[0 : O * n, a0:nx]
+    Hrp = H[rest][:, pts_].tocsr()
+    own = np.arange(O * n, a0).reshape(-1, 3)
+    B = np.stack([np.stack([np.asarray(H[own[:, p], own[:, q]]).ravel() for q in range(3)], 1) for p in range(3)], 1)
+    B[:, range(3), range(3)] += more[own]
+    B = np.linalg.inv(B)
+    k = np.arange(3 * len(own)).reshape(-1, 3)
+    inv = csr_matrix((B.ravel(), (np.repeat(k, 3, 1).ravel(), np.tile(k, (1, 3)).ravel())), shape=(k.size, k.size))
+    M = Hrp @ inv
+    A = H[rest][:, rest].toarray() - M.toarray() @ Hrp.toarray().T  # half full: quicker whole
+    A[np.diag_indices_from(A)] += more[rest]
+    dx = np.empty(nx)
+    dx[rest] = cho_solve(cho_factor(A, overwrite_a=True, check_finite=False), b[rest] - M @ b[pts_], check_finite=False)
+    dx[pts_] = inv @ (b[pts_] - Hrp.T @ dx[rest])
+    return dx
 
 
 def solve(x, steps, verbose=""):
@@ -412,17 +459,15 @@ def solve(x, steps, verbose=""):
         e = res(x)
         W_, c = weigh(e)
         for it in range(12):
-            J = approx_derivative(res, x, method="2-point", f0=e, sparsity=(S, gr)).tocsr()
+            J = slopes(x, e)
             JW = J.multiply(W_[:, None]).tocsr()
-            H = (J.T @ JW).toarray()
+            H = (J.T @ JW).tocsr()
             b = -(JW.T @ e)
-            dg = np.maximum(np.diag(H).copy(), 1e-9)
+            dg = np.maximum(H.diagonal(), 1e-9)
             done = False
             for _ in range(6):
-                H2 = H.copy()
-                H2[np.diag_indices_from(H2)] += lam * dg
                 try:
-                    dx = cho_solve(cho_factor(H2, overwrite_a=True, check_finite=False), b, check_finite=False)
+                    dx = stepped(H, b, lam * dg)
                 except Exception:
                     lam *= 10
                     continue
@@ -624,9 +669,10 @@ if WALL:
     cj, ij, pj, uvv = cj[:nv0], ij[:nv0], pj[:nv0], uvv[:nv0]
 print("read across and down in ms", {c: np.round(1000 * x[a0 + 20 + 2 * j : a0 + 22 + 2 * j], 1).tolist() for j, c in enumerate(cams)}, "fastest turn deg/s", np.round(np.degrees(np.linalg.norm(Wc3, axis=2).max())))
 print("direct px", np.round(np.percentile(ed, [50, 90]), 2), {c: round(float(np.median(ed[ci == j])), 2) for j, c in enumerate(cams) if (ci == j).any()})
+if have:
+    q, dd = plane(x)
 if len(cj):
     ev = np.linalg.norm(look(x, cj, ij, flip(x, X[pj]), uvv)[0] - uvv, axis=1)
-    q, dd = plane(x)
     print(
         "mirror px",
         np.round(np.percentile(ev, [50, 90]), 2),

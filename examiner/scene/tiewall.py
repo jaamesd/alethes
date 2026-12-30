@@ -1,5 +1,5 @@
 """The joint solve once more, now with what was followed on the wall and in its mirror; left out where the rest would fit worse.
-Then the pictures of the wall are brought to the focal length of the others, so that all that follows needs only one.
+even() then brings the pictures of the wall to the focal length of the others, so that all that follows needs only one: even.py, once nothing reads them as filmed.
 
 .venv-scene: tiewall.py FOLDER      after tie.py and wallpath.py
 """
@@ -17,8 +17,8 @@ w = sys.argv[1]
 
 def take(new):
     """Puts what was made in place, the poses last: they say that it is done. Goes on from where a stop left it."""
-    for f in ("images", "person", "."):
-        for a in sorted(os.listdir(f"{new}/{f}")):
+    for f in ("images", "person", "parts", "."):
+        for a in sorted(os.listdir(f"{new}/{f}")) if os.path.isdir(f"{new}/{f}") else []:
             if os.path.isfile(f"{new}/{f}/{a}") and a not in ("ready", "poses.npz"):
                 os.replace(f"{new}/{f}/{a}", f"{w}/{f}/{a}")
     if os.path.exists(new + "/poses.npz"):
@@ -40,15 +40,15 @@ def even():
     mid = {c: marks[c + "_k"][:2, 2] for c in cams}
     to = lambda uv, j, i, half=0.0: np.where(near[j, i][..., None], (uv - half - np.stack([mid[c] for c in cams])[j]) / zoom[j][..., None] + np.stack([mid[c] for c in cams])[j] + half, uv)
     shutil.rmtree(new, ignore_errors=True)
-    for f in ("images", "person"):
+    for f in ("images", "person", "parts"):
         os.makedirs(f"{new}/{f}")
     for j, c in enumerate(cams):
         a = np.array([[1 / zoom[j], 0, mid[c][0] * (1 - 1 / zoom[j])], [0, 1 / zoom[j], mid[c][1] * (1 - 1 / zoom[j])]])
         for i in np.flatnonzero(near[j]):
-            for f, how in ((f"images/{c}{i:04d}.jpg", cv2.BORDER_REPLICATE), (f"person/{c}{i:04d}.png", cv2.BORDER_CONSTANT), (f"person/rough_{c}{i:04d}.png", cv2.BORDER_CONSTANT)):
+            for f, how in ((f"images/{c}{i:04d}.jpg", cv2.BORDER_REPLICATE), (f"person/{c}{i:04d}.png", cv2.BORDER_CONSTANT), (f"person/rough_{c}{i:04d}.png", cv2.BORDER_CONSTANT), (f"parts/{c}{i:04d}.png", cv2.BORDER_CONSTANT)):
                 q = cv2.imread(f"{w}/{f}", cv2.IMREAD_UNCHANGED)
                 if q is not None:
-                    cv2.imwrite(f"{new}/{f}", cv2.warpAffine(q, a, q.shape[1::-1], flags=cv2.INTER_AREA if f[0] == "i" else cv2.INTER_LINEAR, borderMode=how), [cv2.IMWRITE_JPEG_QUALITY, 97] if f[0] == "i" else [])
+                    cv2.imwrite(f"{new}/{f}", cv2.warpAffine(q, a, q.shape[1::-1], flags=cv2.INTER_AREA if f[0] == "i" else cv2.INTER_NEAREST if f[:2] == "pa" else cv2.INTER_LINEAR, borderMode=how), [cv2.IMWRITE_JPEG_QUALITY, 97] if f[0] == "i" else [])
         m = marks[c + "_marks"]
         marks[c + "_marks"] = np.concatenate([to(m[..., :2], np.full(m.shape[:2], j), np.repeat(np.arange(len(m))[:, None], m.shape[1], 1)), m[..., 2:]], -1)
     np.savez(new + "/marks.npz", **marks)
@@ -63,6 +63,17 @@ def even():
         for k in [k for k in q if k.startswith("see")]:
             q[k][:, 3:5] = to(q[k][:, 3:5], q[k][:, 0].astype(int), q[k][:, 1].astype(int), 0.5)
         np.savez(new + "/wallpath.npz", **q)
+    if os.path.exists(w + "/deep.npz"):
+        q = dict(np.load(w + "/deep.npz"))
+        for k, name in enumerate(q["names"].tolist()):
+            j, i = cams.index(name[0]) if name[0] in cams else -1, int(name[1:])
+            if j >= 0 and near[j, i]:
+                for f in ("depth", "conf"):
+                    H, W = q[f][k].shape
+                    m = mid[name[0]] * [W / 720, H / 1280] * (1 - 1 / zoom[j])
+                    a = np.array([[1 / zoom[j], 0, m[0]], [0, 1 / zoom[j], m[1]]])
+                    q[f][k] = cv2.warpAffine(q[f][k].astype(np.float32), a, (W, H), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+        np.savez(new + "/deep.npz", **q)
     if len(P.get("wallsee", [])):
         q = P["wallsee"]
         q[:, 2:4] = to(q[:, 2:4], q[:, 0].astype(int), q[:, 1].astype(int))
@@ -127,4 +138,3 @@ if __name__ == "__main__":
                 if walls:
                     os.remove(walls)
         os.remove(first)
-    even()

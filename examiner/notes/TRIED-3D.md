@@ -753,3 +753,53 @@ Two dark shapes in the shower that came with the pictures filmed in passing are 
 ## Light patches in a dark room
 
 In a recording made in the dark, the view from the front camera had light grey patches with hard edges where nothing was filmed. The viewer had left those places partly clear, and the light page behind it shone through. What is not filmed is now always covered, by the blur of the room alone.
+
+## Arms that were not there from the side
+
+The free hand hung in front of the chest, and the arm with the phone was a row of flakes. Two causes. The skeleton had the free arm's depth from guesses: the body model
+puts an arm that leaves the picture on the picture's rim, and says so with full confidence. Those points are now left out, the hands in the pictures filmed directly are used as well, and the
+measured depth of palm and wrist weighs more. The free palm went from 17 cm off both cameras' measurement to 1.2 cm in one clip. Joints in the glass are 0.4 cm further off for it. And only one side of the
+forearm was ever filmed; the other is filled in now.
+
+Tried and left: placing the hand by two fixed points (19 cm off); holding the arm more tightly to the measured depth (no gain); a weak pull (no visible effect); averaging the
+colours beside a gap (beige and pink patches, from the wall behind the outermost pieces); the nearest filmed colour (bare skin where the sleeve is).
+Where a tenth of each arm was filmed (the other clips have a quarter to a half), 7 cm left a stump at the shoulder and a hand in the air; now a gap between two filmed places is closed.
+Shading the filled skin by the way it faces was no better: filmed patches of 5 cm, hidden and told from the rest, came out 8.7, 10.8, 17.3 and 15.1 of 255 off without it and 9.4, 11.0, 17.2 and 14.8 with it.
+Still wrong: an arm that no camera sees for a while is a guess, and large filled places have one flat tone.
+
+**Hair in flecks.** From beside the head was strands with the wall between them. The same filling now closes hair and neck, from the pieces of the head that is fitted by itself, brought to the skeleton's rest. Told from the
+body's pieces alone the neck took the shirt's orange. The face is left out from the brows down: the skeleton's lay 3 cm before the filmed one in one clip, and put a dark band over the eyes. In the clip with
+the least filmed skin a dark patch stays at the jaw, seen from the left.
+
+**What is missing, each way of holding by itself.** Whether skin was filmed used to be asked of all pieces at once, so skin seen in one hold alone left a hole in the other: 10 % of it closed on a made-up arm, all of it now.
+
+**Hands on the rim of shrunk pictures.** Points were left out within 12 px of the picture's edge, but the filmed part ends up to 58 px further in. `views.py` now keeps how far each place is from that edge, curved as undistorting makes it. In the clip with the most, 127 of 159
+pictures had points of an arm or hand between the two. They no longer count in telling which hand holds the phone and where either.
+Scores stay within 0.9 dB, mostly within 0.2, up as often as down; the holding hand keeps its place on the phone within 1.9 cm in the dim room, before 2.6.
+
+**Filled skin past the box.** Places are stored within a box round what was filmed, and filled skin beyond it was thrown away: up to 28 % of a head's and neck's, by up to 7 cm, a gap behind the neck. The box now holds the whole skeleton.
+
+**A camera without a record of its glass.** Where the older fit could not tell how bright one camera's glass is, nothing else measured it either. Told by drawing, the rear camera's in the dim room went from 17.9 to 21.3 dB for the
+room, 18.5 to 20.1 for the hand and 16.5 to 17.6 for the person. The head there is left as it is: with the body's light the person fell to 17.4.
+
+**A sleeve as wide behind as in front.** Circles through what was filmed of an arm, 2 cm at a time, to lay the missing skin on. On a made-up sleeve the outline was off by 2 px and not 10. On filmed arms, with 50 degrees of them hidden and
+held against what was filled in, it was no better: typically 3.9 mm off against 3.1 in one clip, 2.8 against 3.3 in another, and the worst tenth 9.9 and 12.1 against 9.0 and 9.7. Dropped.
+
+## A reflection half as bright as filmed
+
+The page drew the room in the glass dark and hazy in one clip. Neither the light nor the glass was at fault: about 215 pieces beside the camera, far outside its picture, were smeared across all of it, up to
+12000 px wide. The renderer used in training flattens such a piece as if it stood at the picture's edge, and drops those wider than the picture. The page did neither, and now does both.
+
+| dB as drawn, frames kept out | before | same rule as in training | and light from the film |
+|---|---|---|---|
+| dim room, front camera, room in the glass | 12.8 | 18.7 | 20.0 |
+| dim room, front camera, person in the glass | 17.3 | 16.0 | 19.3 |
+| dim room, front camera, room direct | 17.3 | 23.7 | 23.7 |
+| dim room, rear camera, room in the glass | 16.8 | 17.9 | 17.9 |
+| bright room, front camera, room in the glass | 21.3 | 21.9 | 23.8 |
+| second clip there, front camera, room in the glass | 23.4 | 23.5 | 23.8 |
+| second clip there, rear camera, room in the glass | 26.2 | 26.4 | 27.3 |
+
+The person got darker by accident before: the smear lay over them too. Their light had been measured on the head alone; the body, which the phone shades, now has its own.
+
+Light with a free shift cost the bright room 0.8 dB, because the page clips dark pieces one by one; the shift is held near nothing.

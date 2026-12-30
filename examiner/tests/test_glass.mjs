@@ -39,6 +39,7 @@ check(pane({ ...s, qc: one(turned), mirror: null }) === null, "no mirror, no gla
 }
 check(JSON.stringify(inGlass([0.5, 2, 0.1, 0])) === "[0.5,2,0.1,0]", "an older scene tells only how bright the glass was filmed");
 check(JSON.stringify(inGlass([0.5, 2, 0.1, 0, 2, 1, 0.5, 1, 1, 0.5])) === "[[1,0.5,0.25],[2,2,1],0.1,0]", "a newer one how warm too, for room and person apart");
+check(JSON.stringify(inGlass([0.5, 2, 0.1, 0, 2, 1, 0.5, 1, 1, 0.5, 0.4, 0.3, 0.2])) === "[[1,0.5,0.25],[2,2,1],0.1,0,[0.4,0.3,0.2]]", "and the newest has the body's own light last");
 {
   const kinds = [[0.8, 0.5, 0.4], [0.06, 0.05, 0.05], [0.45, 0.45, 0.44]], of = [...Array(30).fill(0), ...Array(10).fill(1), 2]; // skin, hair, a piece of wall
   const g = { rooms: 0, heads: of.length, xyz: Float32Array.from(of.flatMap((_, i) => [0.001 * i, -0.6, 0])), size: new Float32Array(4 * of.length).fill(0.5), paint: Float32Array.from(of.flatMap((k) => [...kinds[k], 1])), facing: new Float32Array(4 * of.length) };
