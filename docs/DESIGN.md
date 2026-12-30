@@ -16,9 +16,10 @@ hope they show:
 | **Agreement** | codes, codes in the glasses, colour, light, LED, motion, own reflection | every signal that has an expected and a measured side, drawn against each other |
 | **Face** | the camera's own noise on the face; 3D shape; skin that moves as no rigid head does, listed only when seen | where the camera's noise pattern is found and where it is due but missing, over time and on the face; nothing where it cannot be told; skin motion when it counts; deepfake models |
 
-Beside the two videos stands the scene rebuilt from them in 3D, room and person, seen from the video's own
-camera; dragging looks from the side, letting go returns to the video. It shows that the footage holds
-together as one real place with someone moving in it. No finding rests on it, and what was not filmed is left empty.
+Beside the two videos stands the scene rebuilt from them in 3D, room and person, seen from the video's own camera;
+dragging looks from the side, letting go returns to the video. It shows that the footage holds together as one real
+place with someone moving in it. No finding rests on it, and what was not filmed of the room is left empty; of the
+person it is a model's guess, and marked as one.
 
 A signal with nothing to compare it to does not get a row: eye openness, mouth and head turn went. One that does not beat
 its control does not either: blinks and pulse went ([TRIED-SIGNALS.md](../examiner/notes/TRIED-SIGNALS.md)).

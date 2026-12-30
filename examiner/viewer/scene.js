@@ -757,5 +757,5 @@ export async function openScene(canvas, base, told, signal) {
   canvas.ondblclick = () => { const h_ = home(), round = Math.round((goal.yaw - h_.yaw) / (2 * Math.PI)) * 2 * Math.PI; goal = { ...h_, yaw: h_.yaw + round }; go(); };
   const from = (name) => { mode = name; view = { ...home() }; goal = { ...view }; ask(); };
   const close = () => { closed = true; for (const q of [direct, mirrored]) if (q) { q.worker.terminate(); gl.deleteBuffer(q.ids); } made.forEach((x) => gl.deleteTexture(x)); gl.deleteBuffer(quad); gl.deleteProgram(p); gl.deleteProgram(body); };
-  return { draw, close, from, modes: ["around", ...(Array.isArray(s.cameras) ? s.cameras.map((c) => c.name) : [])], camera: s.camera, look: (yaw, pitch, away) => { goal = { yaw, pitch, away: away ?? goal.away }; view = { ...goal }; ask(); } };
+  return { draw, close, from, guessed: !!s.whole, modes: ["around", ...(Array.isArray(s.cameras) ? s.cameras.map((c) => c.name) : [])], camera: s.camera, look: (yaw, pitch, away) => { goal = { yaw, pitch, away: away ?? goal.away }; view = { ...goal }; ask(); } };
 }

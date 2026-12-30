@@ -3,8 +3,9 @@
   .venv-scene/bin/python scene3d.py BUNDLE [FOLDER]      writes scene.json and scene.bin to FOLDER, or BUNDLE/work
 
 Both parts are sets of coloured Gaussians fitted to the video itself. The whole recording from both cameras comes
-first (WHOLE, the programs in scene/); where that fails, one camera's best ten seconds (STAGES, in this file). What
-was not filmed is left out. Method, numbers and limits: SCENE3D.md.
+first (WHOLE, the programs in scene/); where that fails, one camera's best ten seconds (STAGES, in this file). Of the
+room, what was not filmed is left out. The person is made whole: a learned model guesses the parts no camera saw,
+except where the chest is bare or the model fails. Method, numbers and limits: SCENE3D.md.
 A picture for people to look at: no verdict rests on it.
 """
 from concurrent.futures import ThreadPoolExecutor
@@ -803,7 +804,7 @@ def called_flat(d):
         return False
 
 
-MADE = 5  # raised when scenes made before should be made anew; the old one is shown until then
+MADE = 4  # raised when scenes made before should be made anew; the old one is shown until then
 
 
 def older(done):

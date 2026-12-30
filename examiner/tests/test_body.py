@@ -7,7 +7,7 @@ import numpy as np
 from scipy.spatial.transform import Rotation as Ro
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scene"))
-from bodyfit import MAIN, chain, changed_hands, fit
+from bodyfit import MAIN, before_it, chain, changed_hands, fit
 from skin import Body
 
 import torch
@@ -122,6 +122,28 @@ assert wrong[1] < 4 and wrong[1] < 0.5 * wrong[0]
 
 # a hand behind the phone, its fingers read as bent to the front of the screen: a picture from the front cannot tell, but it says that they are hidden
 from bodyfit import FINGERS
+
+def side_of(near, far, points=slice(None)):
+    """before_it() of made-up votes on a hand's points, one row per picture, taken from either side of the phone"""
+    shows = np.array([*near, *far], float)
+    n, K = len(shows), np.array([[500.0, 0, 360], [0, 500, 640], [0, 0, 1]])
+    z = np.r_[np.full(len(near), -1.0), np.ones(len(far))]
+    views = dict(i=np.zeros(n, int), mirror=np.ones(n, bool), K=np.tile(K, (n, 1, 1)), C=np.c_[z * 0, z * 0, z], R=np.array([np.diag([1.0, k, k]) for k in -z]))
+    votes = np.zeros((n, 133))
+    votes[:, 91:112] = shows
+    hands = dict(q=np.arange(n), kp=np.tile([360.0, 640], (n, 133, 1)), s=np.full((n, 133), 5.0), shows=votes)
+    return before_it(views, hands, (np.eye(3)[None], np.zeros((1, 3)), np.array([True])), np.zeros(1, int), 0, 0, np.zeros(2), points)
+
+
+vote = lambda rows, **at: [[at.get(f"p{k}", [0] * rows)[r] for k in range(21)] for r in range(rows)]
+t, near = side_of(vote(5, p0=[1] * 5), vote(4, p0=[1] * 4, p1=[1] * 4))
+assert near == -1 and t[0] == 1, "five pictures that agree on one point beat four that tell of two"
+t, near = side_of(vote(11, p0=[-1] * 11), vote(5, p0=[1, 1, 1, -1, -1], p1=[1, 1, 1, -1, -1]))
+assert near == -1 and t[0] == -1, "votes that are split settle nothing"
+t, near = side_of(vote(5, p0=[1] * 5), vote(6, p4=[1] * 6, p8=[1] * 6), [0, 1, 2])
+assert near == -1 and t[0] == 1, "points nobody asks for do not count"
+print("ok  the side of the phone that settles more")
+
 
 fingers = [f"{b}.{s}" for s in "LR" for b in FINGERS]
 more, up_ = names + fingers, list(parents)

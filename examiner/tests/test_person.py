@@ -84,6 +84,9 @@ skin = lambda chest: dict(x=at_, n=np.tile([0.0, -1, 0], (n, 1)), head=np.arange
 expect("a shirt is told from a bare chest, in the light and in shade", not bare(skin([30, 90, 60])) and bare(skin([62, 44, 35])) and bare(skin([20, 15, 12])))
 two = lambda a, b, dim=1.0: skin(a) | dict(tone=np.concatenate([skin(a)["tone"], skin(b)["tone"] * np.where(at_[:, 2] < 0.4, dim, 1)[:, None, None]], 1))
 expect("a camera that saw skin is not outvoted, unless it saw next to no light of it", bare(two([30, 90, 60], [62, 44, 35])) and bare(two([30, 90, 60], [62, 44, 35], 0.125)) and bare(two([30, 90, 60], [62, 44, 35], 0.1)) and not bare(two([30, 90, 60], [62, 44, 35], 0.02)))
+edge = two([30, 90, 60], [62, 44, 35])
+edge["tone"] = edge["tone"] / edge["tone"][..., 3:] * np.where(at_[:, 2] < 0.4, 1.0, 2.0)[:, None, None] * np.array([10.0, 1.0])[None, :, None]  # whole numbers: the sums are exact
+expect("just a tenth of the light is enough", bare(edge))
 none = skin([30, 90, 60])
 none["tone"][:200] = 0
 expect("with no face to go by it counts as bare, and nothing is made up", bare(none))

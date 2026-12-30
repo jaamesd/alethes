@@ -4,9 +4,11 @@
 recording and from both cameras. The viewer shows it from a place in the room, with the phone drawn where it was.
 It is for looking at; no finding rests on it.
 
-What was not filmed is left out and shows as empty, except skin and hair beside what was filmed (step 9), which only views from beside show. Learned models only say how deep and which way a filmed surface
-lies. Every colour comes from the recording. Where the examination calls the face flat, none of the head models are
-used, so a photo stays flat here too.
+What was not filmed of the room is left out and shows as empty. The person is made whole: what no camera saw of them
+is a learned model's guess, and the page says so. Without that model's person only skin and hair beside what was
+filmed (step 9) are filled in, which only views from beside show. Elsewhere learned models only say how deep and which
+way a filmed surface lies, and every colour comes from the recording. Where the examination calls the face flat, none
+of the head models are used, so a photo stays flat here too.
 
 ## How
 
