@@ -42,6 +42,11 @@ for _ in range(2):  # joined again it stays as it is
     s = relit(s, {}, {}) if _ else relit(s, dict(front=np.array([[0.6, 0.5, 0.4, -0.02]])), dict(front=np.array([[0.3, 0.2, 0.1, 0.0]])))
 check("a body's own light comes after the rest", len(s["glass"]["front"][0]) == 13 and s["glass"]["front"][0][10:] == [0.3, 0.2, 0.1])
 
+alone = relit(dict(glass=dict(front=[[1.0, 0.5, 0, 0.1, 1, 1, 1, 0.9, 1, 1.1]])), {}, dict(front=np.array([[0.3, 0.2, 0.1, 0.0]])))["glass"]["front"][0]
+check("and is put in where the room's could not be told", alone[:10] == [1.0, 0.5, 0, 0.1, 1, 1, 1, 0.9, 1, 1.1] and alone[10:] == [0.3, 0.2, 0.1])
+plain = tone(np.full((900, 3), 0.2), np.full((900, 3), 0.08), shift=False)
+check("a gain alone is the whole of it", abs(plain[3]) < 1e-6 and np.abs(plain[:3] * 0.2 - 0.08).max() < 0.01)
+
 two = np.array([[128.0, 128], [255, 128], [128, 1], [0, 0]])
 check("sides are read as the viewer reads them", np.allclose(faces(two), [[0, 0, 1], [1, 0, 0], [0, -1, 0], [0, 0, 0]], atol=0.02))
 

@@ -14,10 +14,10 @@ import cv2
 import numpy as np
 
 
-def clear(kp, s, W=720, H=1280, rim=12):
+def clear(kp, s, box=(0, 0, 720, 1280), rim=12):
     """What may be believed of a picture filmed from close by: hands that are in it. The arms it names there lie outside it, and are guesses"""
     out = np.zeros_like(s)
-    inside = ((kp > rim) & (kp < [W - rim, H - rim])).all(1)  # what lies outside is put on the rim, and surely so
+    inside = ((kp > np.array(box[:2]) + rim) & (kp < np.array(box[2:]) - rim)).all(1)  # what lies outside is put on the rim, and surely so
     for a in (91, 112):
         p = slice(a, a + 21)
         if ((s[p] > 2.5) & inside[p]).sum() >= 12:
@@ -44,7 +44,7 @@ if __name__ == "__main__":
         if len(x) < 2000:
             continue
         kp, s = pose(lit(im), bboxes=[[x.min(), y.min(), x.max(), y.max()]])
-        s = s[0] if V["mirror"][q] else clear(kp[0], s[0])
+        s = s[0] if V["mirror"][q] else clear(kp[0], s[0], V["film"][q] if "film" in V.files else (0, 0, 720, 1280))
         if not s.any():
             continue
         q_.append(q)

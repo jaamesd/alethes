@@ -669,9 +669,10 @@ if WALL:
     cj, ij, pj, uvv = cj[:nv0], ij[:nv0], pj[:nv0], uvv[:nv0]
 print("read across and down in ms", {c: np.round(1000 * x[a0 + 20 + 2 * j : a0 + 22 + 2 * j], 1).tolist() for j, c in enumerate(cams)}, "fastest turn deg/s", np.round(np.degrees(np.linalg.norm(Wc3, axis=2).max())))
 print("direct px", np.round(np.percentile(ed, [50, 90]), 2), {c: round(float(np.median(ed[ci == j])), 2) for j, c in enumerate(cams) if (ci == j).any()})
+if have:
+    q, dd = plane(x)
 if len(cj):
     ev = np.linalg.norm(look(x, cj, ij, flip(x, X[pj]), uvv)[0] - uvv, axis=1)
-    q, dd = plane(x)
     print(
         "mirror px",
         np.round(np.percentile(ev, [50, 90]), 2),

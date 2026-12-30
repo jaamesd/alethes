@@ -779,7 +779,7 @@ WHOLE = [
     (".venv-david", "scene/relief.py", False), (".venv-scene", "scene/track.py", False),
     (".venv-scene", "scene/fit.py", True), (".venv-scene", "scene/export.py", True),
 ]
-BESIDE = {"scene/codes.py": ("scene/film.py", "scene/tie.py"), "scene/depth.py": ("scene/film.py", "scene/scale.py"), "scene/parts.py": ("scene/people.py", "scene/even.py")}
+BESIDE = {"scene/codes.py": ("scene/film.py", "scene/tie.py"), "scene/depth.py": ("scene/film.py", "scene/even.py"), "scene/parts.py": ("scene/people.py", "scene/even.py")}
 # Both cameras as one rig, the mirror as more cameras: better wherever it works, and nothing in it assumes a head. The
 # mouth and eyes come out better in fit.py, so join.py puts that head on this body. Without the rig, or below WORTH_SHOWING, all of it is fit.py's.
 HELD = os.environ.get("ALETHES_HELD_ROOM", "1") != "0"  # the room by room.py; 0 leaves it to fit.py, as before

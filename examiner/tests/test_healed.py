@@ -87,7 +87,28 @@ other[:, 17] = np.where((own[seen] == 1) & ~ends, 3, 3 + 12)  # held the second 
 worn = healed(B, other, p, 1.0)
 x = places(worn, p)
 mid = (x[:, 0] > 0.22) & (x[:, 0] < 0.4)
-check("and so for each way the phone is held", (worn[mid, 17] == 15).all() and not (worn[:, 17] >> 4).any())
+check("and so for each way the phone is held", ((worn[mid, 17] >> 2 & 3) == 3).all() and (worn[mid, 17] == 15).any() and not (worn[:, 17] >> 4).any())
+
+from scipy.spatial import cKDTree
+
+other[:, 17] = np.where((own[seen] == 1) & ~ends, 3, 3 + 12)
+worn, whole = healed(B, other, p, 1.0), v[(own == 1) & (v[:, 0] > 0.24) & (v[:, 0] < 0.38)]
+second = np.r_[places(worn, p)[(worn[:, 17] >> 2 & 3) > 0], places(other, p)[(other[:, 17] >> 2 & 3) > 0]]
+far = cKDTree(second).query(whole)[0]
+check("held the second way there is skin all round the gap, also where it was filmed only the first way", (far < 0.012).mean() > 0.97)
+apart = rows.copy()
+apart[own[seen] == 1, 9] = 0
+apart[(own[seen] == 1) & ends, 9] = 255
+high = v[seen][:, 0] > 0.3
+apart[:, 17] = np.where(own[seen] == 0, 15, np.where(high, 12, 3))  # one end filmed the first way, the other the second
+got = healed(B, apart, p, 1.0, reach=0.03)
+x = places(got, p)
+check("a gap whose ends were filmed in different holds is not bridged", not ((x[:, 0] > 0.27) & (x[:, 0] < 0.35)).any())
+lone = rows.copy()
+lone[own[seen] == 1, 9] = 0
+lone[np.flatnonzero(own[seen] == 1)[0], 9] = 255
+check("a limb of which one piece was filmed ends nothing", len(healed(B, lone, p, 1.0)) > 0)
+
 rows[own[seen] == 1, 9] = 255
 rows[own[seen] == 1, 17] = 1
 check("it is there whenever its limb is", (healed(B, rows, p, 1.0)[arm, 17] == 1).all())

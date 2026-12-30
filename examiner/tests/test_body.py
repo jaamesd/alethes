@@ -75,7 +75,7 @@ print(f"joints off by cm: all {np.median(off):.2f}, arms {np.median(off[:, arms]
 assert np.median(off[:, arms]) < 1.5 and np.percentile(off[:, arms], 90) < 4 and set(sides.values()) == {"R"}
 
 # the same with the other model's arms read 9 cm off, and points of hands to put them right: the phone in the right hand, a fifth of the pictures wild
-from bodyfit import holder
+from bodyfit import holder, inside
 
 far = dict(B, j2d=B["j2d"].copy())
 low = [k for k, b in enumerate(names) if b.split(".")[0] in ("lowerarm01", "lowerarm02", "wrist")]
@@ -134,6 +134,20 @@ one = np.array([names[k].startswith(("wrist", "head", "lowerarm02")) for k in ow
 print(f"to rest and back: {1000 * np.median(np.linalg.norm(z - x, axis=1)):.1f} mm; {1000 * np.median(np.linalg.norm(y - skin, axis=1)[one]):.1f} mm from where it was at rest")
 assert np.median(np.linalg.norm(z - x, axis=1)) < 0.004 and np.median(np.linalg.norm(y - skin, axis=1)[one]) < 0.02
 # the phone goes from the left hand to the right half way, and is held by one hand in the other recording
+rim = {k: v.copy() for k, v in H.items()}
+rim["kp"][:, 112] = [715, 640]  # the wrist lies outside the picture, and is put on its rim
+rim["kp"][::2, 129] = [-595, 600]
+rim = inside(rim, (-600, 0, 720, 1400))  # wide enough for this made-up hand
+edge = holder(V, rim, (pr, pc, np.ones(n, bool)), hold, 0, middle)
+print({k: (np.round(100 * v[0][[0, 5, 9, 13, 17]], 1).tolist(), round(100 * v[1], 1), v[2]) for k, v in edge.items()}, np.round(100 * kept["R"][0][[0, 5, 9, 13, 17]], 1).tolist())
+assert "R" in edge and np.isnan(edge["R"][0][0]).all() and np.linalg.norm(edge["R"][0][[5, 9, 13]] - kept["R"][0][[5, 9, 13]], axis=1).max() < 0.015, "points on the rim have no say in where the phone is held"
+assert (changed_hands(hold, V, rim, (pr, pc, np.ones(n, bool)), middle) == changed_hands(hold, V, H, (pr, pc, np.ones(n, bool)), middle)).all(), "nor in which hand it is"
+wide = inside(H, np.tile([200, 100, 520, 1180], (len(H["q"]), 1)))
+x_, y_ = H["kp"][..., 0], H["kp"][..., 1]
+assert ((wide["s"] > 0) == ((x_ > 212) & (x_ < 508) & (y_ > 112) & (y_ < 1168) & (H["s"] > 0))).all(), "the rim is that of what was filmed"
+print("ok  points on the rim")
+
+
 def held(which):
     m = 40
     V_ = dict(R=np.repeat(np.diag([1.0, -1, -1])[None], m, 0), C=np.tile([0, 0, 1.0], (m, 1)), K=np.repeat(K[None], m, 0), i=np.arange(m), mirror=np.ones(m, bool), t=np.arange(m) / 15)

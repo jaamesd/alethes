@@ -771,6 +771,11 @@ Still wrong: an arm that no camera sees for a while is a guess, and large filled
 body's pieces alone the neck took the shirt's orange. The face is left out from the brows down: the skeleton's lay 3 cm before the filmed one in one clip, and put a dark band over the eyes. In the clip with
 the least filmed skin a dark patch stays at the jaw, seen from the left.
 
+**What is missing, each way of holding by itself.** Whether skin was filmed used to be asked of all pieces at once, so skin seen in one hold alone left a hole in the other: 10 % of it closed on a made-up arm, all of it now.
+
+**Hands on the rim of shrunk pictures.** Points were left out within 12 px of the picture's edge, but the filmed part ends up to 58 px further in. `views.py` now keeps that box. In the clip with the most, 127 of 159
+pictures had points of an arm or hand between the two. They no longer count in telling which hand holds the phone and where either.
+
 ## A reflection half as bright as filmed
 
 The page drew the room in the glass dark and hazy in one clip. Neither the light nor the glass was at fault: about 215 pieces beside the camera, far outside its picture, were smeared across all of it, up to

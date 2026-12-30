@@ -157,6 +157,40 @@ def carried(rows, s, paths):
     return at
 
 
+def moving(rows, s, paths):
+    """The same at any time of the scene, between its moments too, and as the viewer turns them: places in metres, turns, and how much of each piece is there"""
+    from scipy.spatial import cKDTree
+    from scipy.spatial.transform import Rotation as Ro
+
+    N, p = s["nodes"], s["body"]
+    x, rest, reach, T = places(rows, p), np.array(N["rest"]).reshape(-1, 3), np.array(N["reach"]), np.array(N["times"])
+    path = np.frombuffer(paths, "<i2", len(T) * len(rest) * 7).reshape(len(T), len(rest), 7).astype(float)
+    to, hold = (path[..., 4:] + 32767) / 65534 * (np.array(N["high"]) - N["low"]) + N["low"], np.array(N["hold"])
+    d, k = cKDTree(rest).query(x, 4, workers=-1)
+    g = np.exp(-0.5 * (d / reach[k]) ** 2) + 1e-6
+    g /= g.sum(1, keepdims=True)
+
+    def at(t):
+        a = int(np.clip(np.searchsorted(T, t, "right") - 1, 0, len(T) - 1))
+        b = min(a + 1, len(T) - 1)
+        f = float(np.clip((t - T[a]) / (T[b] - T[a]), 0, 1)) if b > a else 0.0
+        q = path[a, :, :4] * (1 - f) + path[b, :, :4] * f
+        q /= np.linalg.norm(q, axis=1, keepdims=True)
+        R = Ro.from_quat(q[:, [1, 2, 3, 0]]).as_matrix()
+        c = to[a] * (1 - f) + to[b] * f - np.einsum("nab,nb->na", R, rest)
+        A, turn = np.zeros((len(x), 3, 3)), np.zeros((len(x), 4))
+        y = np.zeros((len(x), 3))
+        for e in range(4):
+            v = q[k[:, e]]
+            A += g[:, e, None, None] * R[k[:, e]]
+            y += g[:, e, None] * c[k[:, e]]
+            turn += (g[:, e] * np.where((v * turn).sum(1) < 0, -1, 1))[:, None] * v
+        there = [(rows[:, 17] >> 2 * int(hold[m]) & 3) / 3 for m in (a, b)]
+        return (np.einsum("nab,nb->na", A, x) + y) * s["unit_m"], turn / np.linalg.norm(turn, axis=1, keepdims=True), there[0] * (1 - f) + there[1] * f
+
+    return at
+
+
 def groups(x, wide, link=0.012, widths=1.5):
     """Pieces that hang together, each reaching as far as it is wide: a number for each"""
     from scipy.sparse import coo_matrix
@@ -276,7 +310,7 @@ def usual(x, c, part, at, of, cell=0.01, k=40):
         if a in (1, 2):
             axis = np.linalg.svd(at[j] - at[j].mean(0), full_matrices=False)[2][0]
             far += 3 * np.outer(axis, axis)
-        d, q = cKDTree(y @ far).query(at[j] @ far, min(k, len(y)), workers=-1)
+        d, q = cKDTree(y @ far).query(at[j] @ far, range(1, min(k, len(y)) + 1), workers=-1)
         g = np.exp(-0.5 * (d / np.maximum(d[:, :1] + 0.01, 0.02)) ** 2)
         for e in range(3):
             v = tone[q, e]
@@ -354,19 +388,45 @@ def healed(B, rows, p, unit, w=None, head=None, reach=0.07, step=0.004, bare=0.0
     if w is not None:
         ok[ok] = ~in_phone(B, at[ok], w)
     at, n, part = at[ok], n[ok], part[ok]
-    k = cKDTree(x[J]).query(at, 64, workers=-1)[1]
-    d = x[J][k] - at[:, None]
-    up = np.einsum("mkj,mj->mk", d, n)
-    along = np.linalg.norm(d - up[..., None] * n[:, None], axis=2)
-    # what covers a place lies on this side of the limb, and no arm's skin on a shirt
     own_part = limbs(B, x[J])
-    same = own_part[k] == part[:, None]
-    along = np.where(same & (up > -0.015) & (up < 0.045), along, 9.0)
-    near = np.where(same, np.linalg.norm(d, axis=2), 9.0).min(1)
-    ok = (along.min(1) > bare) & ((near < reach) | between(x[J], own_part, at, part))
+
+    def about(j):
+        """The 64 of these pieces nearest to each place: how far above its skin, how far along it, and the nearest of its own limb"""
+        k = j[cKDTree(x[J[j]]).query(at, 64, workers=-1)[1]]
+        d = x[J][k] - at[:, None]
+        up = np.einsum("mkj,mj->mk", d, n)
+        along = np.linalg.norm(d - up[..., None] * n[:, None], axis=2)
+        same = own_part[k] == part[:, None]
+        # what covers a place lies on this side of the limb, and no arm's skin on a shirt
+        return up, np.where(same & (up > -0.015) & (up < 0.045), along, 9.0), np.where(same, np.linalg.norm(d, axis=2), 9.0).min(1)
+
+    def nearest(j, at, part):
+        """Of these pieces, the nearest of its own limb"""
+        out = np.zeros(len(at), int)
+        for a in np.unique(part):
+            i, m = j[own_part[j] == a], part == a
+            out[m] = i[cKDTree(x[J][i]).query(at[m], workers=-1)[1]]
+        return out
+
+    show, done = np.zeros(len(at), np.uint8), {}
+    for hold in range(4):  # held another way, other skin was filmed, and other skin is missing
+        there = bits[J] >> 2 * hold & 3
+        j = np.flatnonzero(there)
+        if len(j) < 200:
+            continue
+        if there.tobytes() not in done:
+            _, along, near = about(j)
+            gap = between(x[J][there > 1], own_part[there > 1], at, part)
+            ok = (along.min(1) > bare) & ((near < reach) | gap)
+            value = np.zeros(len(at), np.uint8)
+            value[ok] = np.where(gap[ok], 3, there[nearest(j, at[ok], part[ok])])
+            done[there.tobytes()] = value
+        show |= done[there.tobytes()] << 2 * hold
+    ok = show > 0
     if not ok.any():
         return rows[:0]
-    at, n, k, up, along, near, part = at[ok], n[ok], k[ok], up[ok], along[ok], near[ok], part[ok]
+    at, n, part, show = at[ok], n[ok], part[ok], show[ok]
+    up, along, near = about(np.arange(len(J)))
     g = np.exp(-0.5 * (along / np.maximum(0.6 * near, 0.006)[:, None]) ** 2) + 1e-12
     g /= g.sum(1, keepdims=True)
     at = at + n * np.clip((up * g).sum(1) - 0.002, -0.004, 0.03)[:, None]  # what was filmed stays on top
@@ -384,15 +444,8 @@ def healed(B, rows, p, unit, w=None, head=None, reach=0.07, step=0.004, bare=0.0
     turn = Ro.from_matrix(np.stack([a, np.cross(z, a), z], 2)).as_quat()[:, [3, 0, 1, 2]]
     out[:, 10:14] = (turn * 127).round().astype(np.int8).view(np.uint8)
     out[:, 14:17] = usual(x[J], tone[J], own_part, at[ok], part[ok]).round()
-    first = np.zeros(len(out), int)  # the nearest of its own limb
-    for a in np.unique(part[ok]):
-        i, j = np.flatnonzero(own_part == a), part[ok] == a
-        first[j] = i[cKDTree(x[J][i]).query(at[ok][j], workers=-1)[1]]
-    out[:, 17] = bits[J][first]
-    out[:, 18:20] = np.r_[rows[:, 18:20], np.zeros((len(x) - len(rows), 2), np.uint8)][J][first]
-    for hold in range(4):  # held another way, other skin was filmed: a gap is closed whenever both its ends are there
-        there = (bits[J] >> 2 * hold & 3) > 1
-        out[between(x[J][there], own_part[there], at[ok], part[ok]), 17] |= 3 << 2 * hold
+    out[:, 17] = show[ok]
+    out[:, 18:20] = np.r_[rows[:, 18:20], np.zeros((len(x) - len(rows), 2), np.uint8)][J][nearest(np.arange(len(J)), at[ok], part[ok])]
     return out
 
 
@@ -428,11 +481,10 @@ if __name__ == "__main__":
         mask = cv2.imread(f"{w}/{room}/wallmask.png")[..., 1] if s.get("wall") else None
         a = s["room"]["count"] * s["room"]["size"]
         on_body = {}
-        if s["body"]["size"] == 20 and os.path.exists(w + "/views/body.npz"):
-            from skin import Body
-
+        if s["body"]["size"] == 20 and s.get("nodes"):
             b = a + s["person"]["count"] * s["person"]["size"]
-            on_body = light(w, s, np.frombuffer(data, np.uint8, (s["body"]["count"] - s["body"].get("back", 0)) * 20, b).reshape(-1, 20), mask, "body", Body(w + "/views/body.npz"))
+            rows, end = np.frombuffer(data, np.uint8, (s["body"]["count"] - s["body"].get("back", 0)) * 20, b).reshape(-1, 20), b + s["body"]["count"] * 20
+            on_body = light(w, s, rows, mask, "body", moving(rows, s, data[end + end % 2 :]))
         s = relit(s, light(w, s, np.frombuffer(data, np.uint8, a).reshape(-1, s["room"]["size"]), mask), on_body)
     os.makedirs(w + "/both", exist_ok=True)
     for f in ("wall.jpg", "wallmask.png"):

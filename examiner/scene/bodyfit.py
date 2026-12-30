@@ -10,6 +10,7 @@ sys.path[0] = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(1, os.path.join(sys.path[0], "scene"))
 
 import time
+import warnings
 
 import cv2
 import numpy as np
@@ -86,10 +87,10 @@ def visible(hands, side):
     return np.clip((s - 1.5) / 1.5, 0, 1)
 
 
-def inside(hands, W=720, H=1280, rim=12):
-    """hands.npz without the points on a picture's rim: what lies outside the picture is put there, and surely so"""
-    x, y = hands["kp"][..., 0], hands["kp"][..., 1]
-    return hands | dict(s=np.where((x > rim) & (x < W - rim) & (y > rim) & (y < H - rim), hands["s"], 0).astype(np.float32))
+def inside(hands, film=(0, 0, 720, 1280), rim=12):
+    """hands.npz without the points on the rim of what was filmed: what lies outside the picture is put there, and surely so. `film`: left, top, right, bottom, of all or of each"""
+    x, y, f = hands["kp"][..., 0], hands["kp"][..., 1], np.array(film).reshape(-1, 4, 1)
+    return hands | dict(s=np.where((x > f[:, 0] + rim) & (x < f[:, 2] - rim) & (y > f[:, 1] + rim) & (y < f[:, 3] - rim), hands["s"], 0).astype(np.float32))
 
 
 def learned(V, hands, src, ab, head):
@@ -120,24 +121,28 @@ def learned(V, hands, src, ab, head):
     return np.array(out).reshape(-1, 5)
 
 
+PALM, FEWEST = [0, 5, 9, 13, 17], 3  # points of a hand, and how many of them tell where it is
+
+
 def holder(V, hands, phone, hold, h, middle):
-    """The hands that keep a place on the phone: {side: (where its 21 points stay on the phone's plane, how loosely, in how many pictures)}"""
+    """The hands that keep a place on the phone: {side: (where its 21 points stay on the phone's plane, nan where none was ever sure, how loosely, in how many pictures)}"""
     kept = {}
     for j, side in enumerate("LR"):
         x, s = on_phone(V, hands, phone, hold, h, j)
         s = np.clip((s - 1.5) / 2, 0, 1)
-        k = [0, 5, 9, 13, 17]  # the palm
-        ok = s[:, k].mean(1) > 0.2 if len(x) else np.zeros(0, bool)
+        ok = (s[:, PALM].mean(1) > 0.2) & ((s[:, PALM] > 0).sum(1) >= FEWEST) if len(x) else np.zeros(0, bool)
         if ok.sum() < 5:
             continue
-        x = x[ok]
-        m = np.median(x, 0)
-        near = np.linalg.norm(x[:, k] - m[k], axis=2).mean(1)
-        for _ in range(3):  # most pictures have to agree; those that do not have no say
-            m = np.median(x[near <= np.median(near)], 0)
-            near = np.linalg.norm(x[:, k] - m[k], axis=2).mean(1)
-        loose = float(np.median(near))
-        if np.linalg.norm(m[k].mean(0) - middle) < REACH and loose < 0.045:
+        x = np.where(s[ok][..., None] > 0, x[ok], np.nan)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", RuntimeWarning)  # a point no picture was sure of
+            m = np.nanmedian(x, 0)
+            near = np.nanmean(np.linalg.norm(x[:, PALM] - m[PALM], axis=2), 1)
+            for _ in range(3):  # most pictures have to agree; those that do not have no say
+                m = np.nanmedian(x[near <= np.nanmedian(near)], 0)
+                near = np.nanmean(np.linalg.norm(x[:, PALM] - m[PALM], axis=2), 1)
+            loose, middle_ = float(np.nanmedian(near)), np.nanmean(m[PALM], 0)
+        if np.linalg.norm(middle_ - middle) < REACH and loose < 0.045:
             kept[side] = m, loose, int(ok.sum())
     return kept
 
@@ -245,8 +250,10 @@ def fit(B, V, head, phone, hold, eyes=None, steps=700, say=print, hands=None, mi
         k = torch.tensor(np.flatnonzero((hold == h) & phone[2]))
         grip[h] = torch.stack([torch.einsum("nji,nj->ni", pr[k], at0[k][:, ix[f"{b}.{s}"]] - pc[k]).median(0).values for b in part]).clamp(-0.25, 0.25)
         if h in there:
-            grip[h, :, :2] = f32(there[h][[0] + [FINGERS[b] for b in part[1:]]])
-            grip[h, :, 2] = 0
+            on = there[h][[0] + [FINGERS[b] for b in part[1:]]]
+            told = torch.tensor(np.isfinite(on).all(1))
+            grip[h, told, :2] = f32(on)[told]
+            grip[h, told, 2] = 0
     # what is seen over the phone lies on it, what it hides lies behind: how high at least, or at most, above the plane of the lenses
     low, high = torch.full((H, len(part)), -9.0), torch.full((H, len(part)), 9.0)
     if hands is not None and "shows" in hands:
@@ -282,6 +289,7 @@ def fit(B, V, head, phone, hold, eyes=None, steps=700, say=print, hands=None, mi
         h2, hs = f32(hands["kp"][:, hp_]), f32(np.clip((hands["s"][:, hp_] - 1.5) / 2, 0, 1))
         hR, hC, hK, hi = f32(V["R"][hq]), f32(V["C"][hq]), f32(V["K"][hq]), torch.tensor(V["i"][hq])
         many = max(1, int(V["mirror"][hq].sum()))
+        each = f32(np.where(V["mirror"][hq], 1 / many, 1 / max(many, int((~V["mirror"][hq]).sum()))))[:, None]  # what was filmed directly never counts for more than the glass would
         see = [visible(hands, j) for j in (0, 1)]
         for k, a in enumerate(q):
             if int(a) in row:
@@ -340,7 +348,7 @@ def fit(B, V, head, phone, hold, eyes=None, steps=700, say=print, hands=None, mi
             z = y[..., 2].clamp_min(0.05)
             uv = torch.stack([hK[:, 0, 0, None] * y[..., 0] / z + hK[:, 0, 2, None], hK[:, 1, 1, None] * y[..., 1] / z + hK[:, 1, 2, None]], -1)
             wide = max(0.02, 0.10 * (1 - it / (0.6 * steps)))  # far off at first, then only what agrees
-            two = two + 1.5 * (gm((((uv - h2) * z[..., None] / hK[:, 0, 0, None, None]) / wide).pow(2).sum(-1)) * 4 * hs).sum() / many
+            two = two + 1.5 * (gm((((uv - h2) * z[..., None] / hK[:, 0, 0, None, None]) / wide).pow(2).sum(-1)) * 4 * hs * each).sum()
         if deep is not None and len(deep):
             z = (torch.einsum("kj,kpj->kp", dR, at[di][torch.arange(len(di))[:, None], dj] - dC[:, None]) * dw).sum(1)
             two = two + 25 * gm(((z - dz) / (ds * max(1, 4 * (1 - it / (0.6 * steps))))) ** 2).sum() / many
@@ -407,8 +415,8 @@ def changed_hands(hold, V, hands, phone, middle, least=5):
             near = []
             for side in (0, 1):
                 x, s = on_phone(V, {k: v[r : r + 1] for k, v in hands.items()}, phone, hold, h, side)
-                palm = [0, 5, 9, 13, 17]
-                near.append(len(x) > 0 and np.clip((s[0][palm] - 1.5) / 2, 0, 1).mean() > 0.2 and np.linalg.norm(x[0][palm].mean(0) - middle) < REACH)
+                sure = np.clip((s[0][PALM] - 1.5) / 2, 0, 1) if len(x) else np.zeros(5)
+                near.append(sure.mean() > 0.2 and (sure > 0).sum() >= FEWEST and np.linalg.norm(x[0][PALM][sure > 0].mean(0) - middle) < REACH)
             if near[0] != near[1]:
                 said.append((i, int(near[1])))
         at = np.flatnonzero(hold == h)
@@ -447,7 +455,8 @@ if __name__ == "__main__":
     hands = dict(np.load(src + "/hands.npz")) if os.path.exists(src + "/hands.npz") else None
     if hands is not None:
         ok = ~kept_out(V["i"][hands["q"]])
-        hands = inside({k: v[ok] for k, v in hands.items()})
+        hands = {k: v[ok] for k, v in hands.items()}
+        hands = inside(hands, V["film"][hands["q"]] if "film" in V else (0, 0, 720, 1280))
         shows = []  # whether the person is seen at each point: over the phone, only what lies on it is
         for q, kp in zip(hands["q"], hands["kp"]):
             u, v = np.round(kp).astype(int).clip(0, [719, 1279]).T
