@@ -73,7 +73,9 @@ def drawn(rows, p, unit, R, C, K, W, H, pose=None):
         a[3] = f(o * g * g * (3 - 2 * g)).to("mps")
         if pose:
             at, turn, there = pose(n, x)
-            a[0], a[3] = f(at).to("mps"), f(o * there).to("mps")
+            way = Ro.from_quat(turn[:, [1, 2, 3, 0]]).inv().apply(c - at)
+            g = ((side * way).sum(1) / np.linalg.norm(way, axis=1).clip(1e-9) / 0.35 + 1).clip(0, 1)
+            a[0], a[3] = f(at).to("mps"), f(o * there * g * g * (3 - 2 * g)).to("mps")
             a[1] = f((Ro.from_quat(turn[:, [1, 2, 3, 0]]) * Ro.from_quat(q[:, [1, 2, 3, 0]])).as_quat()[:, [3, 0, 1, 2]]).to("mps")
         with torch.no_grad():
             yield tuple(v.cpu().numpy() for v in render(*a, f(k), f(E), W, H, sh_degree=0, near=0.08, far=100.0)[:2])
@@ -102,11 +104,11 @@ def light(w, s, rows, mask=None, who="room", moving=None):
     for j, c in enumerate(V["cams"]):
         name = dict(f="front", b="back")[str(c)]
         Q = np.flatnonzero(V["mirror"] & (V["cam"] == j) & (V["seen"] >= 12) & ~kept_out(V["i"]))
-        if name not in s.get("glass", {}) or len(Q) < 5:
+        if len(Q) < 5:
             continue
         at, told, was = [], [], []
-        when = lambda q: np.abs(t - V["t" if str(c) == "f" else "tb"][V["i"][q]]).argmin()
-        pose = None if who == "room" else lambda n, x: moving(t[when(Q[n])])
+        when = lambda q: float(V["t" if str(c) == "f" else "tb"][V["i"][q]])
+        pose = None if who == "room" else lambda n, x: moving(when(Q[n]))
         for q, (y, solid) in zip(Q, drawn(rows, s[who], s["unit_m"], V["R"][Q], V["C"][Q], V["K"][Q], W, H, pose)):
             a = V["name"][q]
             read = lambda d, f=0: cv2.imread(f"{src}/{d}/{a}.png", f)
@@ -118,10 +120,10 @@ def light(w, s, rows, mask=None, who="room", moving=None):
                 m &= pane(s, mask, V["R"][q], V["C"][q], V["K"][q], W, H)
             if m.sum() < least * W * H:
                 continue
-            i = when(q)
-            x = y[m] * (1 + own[i, :3]) + own[i, 3:]
+            lit = np.array([np.interp(when(q), t, own[:, e]) for e in range(own.shape[1])])
+            x = y[m] * (1 + lit[:3]) + lit[3:]
             got = tone(x, film[m], shift=who == "room")
-            at.append(t[i])
+            at.append(when(q))
             told.append(got)
             was.append([np.sqrt(np.mean((x - film[m]) ** 2)), np.sqrt(np.mean((x * got[:3] + got[3] - film[m]) ** 2))])
         if len(at) >= 5:
@@ -133,7 +135,9 @@ def light(w, s, rows, mask=None, who="room", moving=None):
 def relit(s, got, body=()):
     """The scene's `glass` with the room's columns as light() found them: gain, person's gain, shift, person's shift, the room's tint, the person's; and the body's gain a colour after them"""
     for name in {*got, *body}:
-        g = np.array(s["glass"][name])
+        g = np.array((s.get("glass") or {}).get(name) or [[1, 1, 0, 0]] * len({**body, **got}[name]), float)
+        if g.shape[1] < 10:  # no tints yet
+            g = np.c_[g[:, :4], np.ones((len(g), 6))]
         if name in got:
             v = got[name]
             g[:, 0] = v[:, :3].mean(1).clip(0.02, 3)
@@ -141,5 +145,5 @@ def relit(s, got, body=()):
             g[:, 4:7] = v[:, :3] / g[:, :1]
         if name in body:
             g = np.c_[g[:, :10], body[name][:, :3]]
-        s["glass"][name] = g.round(4).tolist()
+        s["glass"] = {**(s.get("glass") or {}), name: g.round(4).tolist()}
     return s

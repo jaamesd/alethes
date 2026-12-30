@@ -16,6 +16,7 @@ import cv2
 import numpy as np
 import torch
 from scipy.spatial.transform import Rotation as Ro
+from scene.frame import well_inside
 from scene.split import heads, kept_out
 from stand import head_path
 
@@ -87,10 +88,10 @@ def visible(hands, side):
     return np.clip((s - 1.5) / 1.5, 0, 1)
 
 
-def inside(hands, film=(0, 0, 720, 1280), rim=12):
-    """hands.npz without the points on the rim of what was filmed: what lies outside the picture is put there, and surely so. `film`: left, top, right, bottom, of all or of each"""
-    x, y, f = hands["kp"][..., 0], hands["kp"][..., 1], np.array(film).reshape(-1, 4, 1)
-    return hands | dict(s=np.where((x > f[:, 0] + rim) & (x < f[:, 2] - rim) & (y > f[:, 1] + rim) & (y < f[:, 3] - rim), hands["s"], 0).astype(np.float32))
+def inside(hands, edges=None):
+    """hands.npz without the points on the rim of what was filmed: what lies outside the picture is put there, and surely so. `edges`: frame.edge_map() of each picture"""
+    ok = [well_inside(kp, None if edges is None else edges[k]) for k, kp in enumerate(hands["kp"])]
+    return hands | dict(s=np.where(np.array(ok).reshape(hands["s"].shape), hands["s"], 0).astype(np.float32))
 
 
 def learned(V, hands, src, ab, head):
@@ -456,7 +457,7 @@ if __name__ == "__main__":
     if hands is not None:
         ok = ~kept_out(V["i"][hands["q"]])
         hands = {k: v[ok] for k, v in hands.items()}
-        hands = inside(hands, V["film"][hands["q"]] if "film" in V else (0, 0, 720, 1280))
+        hands = inside(hands, V["edge"][hands["q"]] if "edge" in V else None)
         shows = []  # whether the person is seen at each point: over the phone, only what lies on it is
         for q, kp in zip(hands["q"], hands["kp"]):
             u, v = np.round(kp).astype(int).clip(0, [719, 1279]).T

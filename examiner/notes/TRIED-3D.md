@@ -773,8 +773,14 @@ the least filmed skin a dark patch stays at the jaw, seen from the left.
 
 **What is missing, each way of holding by itself.** Whether skin was filmed used to be asked of all pieces at once, so skin seen in one hold alone left a hole in the other: 10 % of it closed on a made-up arm, all of it now.
 
-**Hands on the rim of shrunk pictures.** Points were left out within 12 px of the picture's edge, but the filmed part ends up to 58 px further in. `views.py` now keeps that box. In the clip with the most, 127 of 159
+**Hands on the rim of shrunk pictures.** Points were left out within 12 px of the picture's edge, but the filmed part ends up to 58 px further in. `views.py` now keeps how far each place is from that edge, curved as undistorting makes it. In the clip with the most, 127 of 159
 pictures had points of an arm or hand between the two. They no longer count in telling which hand holds the phone and where either.
+Scores stay within 0.9 dB, mostly within 0.2, up as often as down; the holding hand keeps its place on the phone within 1.9 cm in the dim room, before 2.6.
+
+**Filled skin past the box.** Places are stored within a box round what was filmed, and filled skin beyond it was thrown away: up to 28 % of a head's and neck's, by up to 7 cm, a gap behind the neck. The box now holds the whole skeleton.
+
+**A camera without a record of its glass.** Where the older fit could not tell how bright one camera's glass is, nothing else measured it either. Told by drawing, the rear camera's in the dim room went from 17.9 to 21.3 dB for the
+room, 18.5 to 20.1 for the hand and 16.5 to 17.6 for the person.
 
 ## A reflection half as bright as filmed
 

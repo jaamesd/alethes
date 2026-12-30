@@ -63,6 +63,17 @@ def even():
         for k in [k for k in q if k.startswith("see")]:
             q[k][:, 3:5] = to(q[k][:, 3:5], q[k][:, 0].astype(int), q[k][:, 1].astype(int), 0.5)
         np.savez(new + "/wallpath.npz", **q)
+    if os.path.exists(w + "/deep.npz"):
+        q = dict(np.load(w + "/deep.npz"))
+        for k, name in enumerate(q["names"].tolist()):
+            j, i = cams.index(name[0]) if name[0] in cams else -1, int(name[1:])
+            if j >= 0 and near[j, i]:
+                for f in ("depth", "conf"):
+                    H, W = q[f][k].shape
+                    m = mid[name[0]] * [W / 720, H / 1280] * (1 - 1 / zoom[j])
+                    a = np.array([[1 / zoom[j], 0, m[0]], [0, 1 / zoom[j], m[1]]])
+                    q[f][k] = cv2.warpAffine(q[f][k].astype(np.float32), a, (W, H), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+        np.savez(new + "/deep.npz", **q)
     if len(P.get("wallsee", [])):
         q = P["wallsee"]
         q[:, 2:4] = to(q[:, 2:4], q[:, 0].astype(int), q[:, 1].astype(int))

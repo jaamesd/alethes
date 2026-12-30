@@ -45,6 +45,11 @@ rows = lambda half: np.array([(j, i, k, *(seen[c][i][k] + half)) for j, c in enu
 np.savez(w + "/side.npz", f_direct=direct["f"], b_direct=direct["b"])
 np.savez(w + "/marks.npz", f_k=K, b_k=K, f_size=[720, 1280], b_size=[720, 1280], f_marks=seen["f"], b_marks=seen["b"])
 np.savez(w + "/codes.npz", marks=np.array([(i, *seen["f"][i][k], 1.0, 2.0) for i in range(n) for k in range(5)]), spots=np.array([(i, *seen["b"][i][k], 9.0) for i in range(n) for k in range(5)]))
+yy, xx = np.mgrid[0:320, 0:180]
+hill = lambda x, y: np.exp(-((xx + 0.5 - x / 4) ** 2 + (yy + 0.5 - y / 4) ** 2) / 50)
+names = [f"{c}{i:04d}" for c in "fb" for i in range(n)]
+deep_ = np.array([hill(*seen[a[0]][int(a[1:])][4]) for a in names])
+np.savez(w + "/deep.npz", names=names, depth=deep_, conf=deep_)
 r = rows(0.0)
 np.savez(w + "/wallpath.npz", see0=rows(0.5))
 np.savez(w + "/poses.npz", cams=["f", "b"], zoom=zoom, vo=np.c_[r[:, :2], r[:, 3:5], r[:, 2]], C=np.zeros((2, n, 3)))
@@ -70,6 +75,9 @@ a, b, z = look()
 check(a < 0.12, f"the pictures agree with one focal length: within {a:.2f} px (up to {np.abs(seen['f'][1] - true).max():.1f} px apart before)")
 check(b < 1e-6, "and so does all that was marked in them")
 check((z == 1).all(), "the solve says so")
+q = np.load(w + "/deep.npz")
+off = [np.hypot((d * (xx + 0.5)).sum() / d.sum() - true[4][0] / 4, (d * (yy + 0.5)).sum() / d.sum() - true[4][1] / 4) for f in ("depth", "conf") for d in q[f]]
+check(max(off) < 0.2, f"and what was learned of its depth goes along: within {max(off):.2f} of a place")
 same = [np.abs(cv2.imread(f"{w}/person/rough_{c}{i:04d}.png", 0).astype(int) - cv2.imread(f"{w}/person/{c}{i:04d}.png", 0)).max() for c in "fb" for i in range(n)]
 check(max(same) == 0, "both outlines of the person go along")
 for f in sorted(os.listdir(w + "/parts")):

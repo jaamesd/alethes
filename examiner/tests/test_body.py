@@ -76,6 +76,7 @@ assert np.median(off[:, arms]) < 1.5 and np.percentile(off[:, arms], 90) < 4 and
 
 # the same with the other model's arms read 9 cm off, and points of hands to put them right: the phone in the right hand, a fifth of the pictures wild
 from bodyfit import holder, inside
+from frame import edge_map
 
 far = dict(B, j2d=B["j2d"].copy())
 low = [k for k, b in enumerate(names) if b.split(".")[0] in ("lowerarm01", "lowerarm02", "wrist")]
@@ -137,14 +138,19 @@ assert np.median(np.linalg.norm(z - x, axis=1)) < 0.004 and np.median(np.linalg.
 rim = {k: v.copy() for k, v in H.items()}
 rim["kp"][:, 112] = [715, 640]  # the wrist lies outside the picture, and is put on its rim
 rim["kp"][::2, 129] = [-595, 600]
-rim = inside(rim, (-600, 0, 720, 1400))  # wide enough for this made-up hand
+rim["s"][:, 112] = 0
+rim["s"][::2, 129] = 0  # as inside() has it
 edge = holder(V, rim, (pr, pc, np.ones(n, bool)), hold, 0, middle)
 print({k: (np.round(100 * v[0][[0, 5, 9, 13, 17]], 1).tolist(), round(100 * v[1], 1), v[2]) for k, v in edge.items()}, np.round(100 * kept["R"][0][[0, 5, 9, 13, 17]], 1).tolist())
 assert "R" in edge and np.isnan(edge["R"][0][0]).all() and np.linalg.norm(edge["R"][0][[5, 9, 13]] - kept["R"][0][[5, 9, 13]], axis=1).max() < 0.015, "points on the rim have no say in where the phone is held"
 assert (changed_hands(hold, V, rim, (pr, pc, np.ones(n, bool)), middle) == changed_hands(hold, V, H, (pr, pc, np.ones(n, bool)), middle)).all(), "nor in which hand it is"
-wide = inside(H, np.tile([200, 100, 520, 1180], (len(H["q"]), 1)))
-x_, y_ = H["kp"][..., 0], H["kp"][..., 1]
-assert ((wide["s"] > 0) == ((x_ > 212) & (x_ < 508) & (y_ > 112) & (y_ < 1168) & (H["s"] > 0))).all(), "the rim is that of what was filmed"
+y_, x_ = np.mgrid[0:1280, 0:720]
+film = (x_ - 360) ** 2 / 340**2 + (y_ - 640) ** 2 / 600**2 < 1  # what was filmed ends in a curve
+at_ = np.stack([rng.uniform(-50, 770, (2, 133)), rng.uniform(-50, 1330, (2, 133))], 2)
+told = inside(dict(kp=at_, s=np.full((2, 133), 4.0)), np.stack([edge_map(film)] * 2))["s"] > 0
+far = lambda a, b: (at_[..., 0] - 360) ** 2 / a**2 + (at_[..., 1] - 640) ** 2 / b**2 < 1
+assert not (told & ~far(335, 595)).any() and told[far(320, 580)].all(), "the rim is that of what was filmed, curved as it is"
+assert (inside(dict(kp=at_, s=np.full((2, 133), 4.0)))["s"] > 0).sum() > told.sum(), "without its edge the picture's own counts"
 print("ok  points on the rim")
 
 

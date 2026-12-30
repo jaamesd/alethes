@@ -79,6 +79,24 @@ def filmed(zoom, mid, size, rim=3, cover=None):
     return (u >= lo[0]) & (u <= hi[0]) & (v >= lo[1]) & (v <= hi[1])
 
 
+EDGE = 4  # edge_map() keeps one place in so many pixels
+
+
+def edge_map(film):
+    """How far each place of a picture is from the edge of what was filmed, in pixels up to 255, small"""
+    d = cv2.distanceTransform(cv2.copyMakeBorder(film.astype(np.uint8), 1, 1, 1, 1, cv2.BORDER_CONSTANT, value=0), cv2.DIST_L2, 5)[1:-1, 1:-1]
+    return d[EDGE // 2 :: EDGE, EDGE // 2 :: EDGE].clip(0, 255).astype(np.uint8)
+
+
+def well_inside(kp, edge, rim=12, W=720, H=1280):
+    """Which points of a picture lie more than `rim` pixels within what was filmed; `edge`: its edge_map(), or None where all of it was"""
+    x, y = kp[..., 0], kp[..., 1]
+    ok = (x > rim) & (x < W - rim) & (y > rim) & (y < H - rim)
+    if edge is not None:
+        ok[ok] = edge[tuple((kp[ok][:, ::-1] / EDGE).astype(int).T)] > rim
+    return ok
+
+
 def passing(seen, t, gap=1.6):
     """Instants in a turn from one side to the other: too little is followed to place them, but the motion sensor carries the phone's place across from a fix before to one after"""
     firm, out = np.asarray(seen).max(0) >= 12, []

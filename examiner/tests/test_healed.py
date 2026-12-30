@@ -6,7 +6,7 @@ import numpy as np
 
 from scene.bodyfit import inside, visible
 from scene.hands import clear
-from scene.join import healed, of_face, places
+from scene.join import boxed, healed, in_phone, of_face, places
 from scene.skin import Body
 
 rng = np.random.default_rng(0)
@@ -104,6 +104,14 @@ apart[:, 17] = np.where(own[seen] == 0, 15, np.where(high, 12, 3))  # one end fi
 got = healed(B, apart, p, 1.0, reach=0.03)
 x = places(got, p)
 check("a gap whose ends were filmed in different holds is not bridged", not ((x[:, 0] > 0.27) & (x[:, 0] < 0.35)).any())
+few = other.copy()
+few[own[seen] == 1, 9] = 0
+for side in (v[seen][:, 0] < 0.24, v[seen][:, 0] > 0.38):
+    few[np.flatnonzero((own[seen] == 1) & side)[:50], 9] = 255
+few[own[seen] == 0, 17] = 3
+few[own[seen] == 1, 17] = 15  # the second way, the arm's two ends are all there is
+x = places(healed(B, few, p, 1.0), p)
+check("a hold with few pieces is filled like any other", ((x[:, 0] > 0.26) & (x[:, 0] < 0.36)).sum() > 300)
 lone = rows.copy()
 lone[own[seen] == 1, 9] = 0
 lone[np.flatnonzero(own[seen] == 1)[0], 9] = 255
@@ -112,6 +120,22 @@ check("a limb of which one piece was filmed ends nothing", len(healed(B, lone, p
 rows[own[seen] == 1, 9] = 255
 rows[own[seen] == 1, 17] = 1
 check("it is there whenever its limb is", (healed(B, rows, p, 1.0)[arm, 17] == 1).all())
+low, high = np.array(p["low"]) - 0.4, np.array(p["high"]) + 0.7
+check("in a larger box the pieces are where they were", np.abs(places(boxed(rows, p, low, high), dict(low=low, high=high)) - places(rows, p)).max() < 1e-4)
+seen_, way = np.full((1, 24), 20), (np.arange(24) >= 12).astype(int)
+C_ = np.zeros((1, 24, 3))
+C_[0, :12], C_[0, 12:] = v[own == 1].mean(0) - [0.006, 0.061, -0.004], [5, 5, 5]
+Z = dict(seen=seen_, cams=np.array(["f"]), C=C_, R=np.tile(np.eye(3), (1, 24, 1, 1)))
+
+
+class Still:  # a body that does not move
+    tree = B.tree
+    share = staticmethod(lambda tree, x: (np.zeros((len(x), 1)),))
+    forth = staticmethod(lambda W, x, i: (x, None))
+
+
+got = in_phone(Still, np.r_[[v[own == 1].mean(0)], [[0.0, 0, 0]]], Z, way)
+check("the phone takes the place of skin only as it is held that way", got.tolist() == [[True, False, False, False], [False] * 4])
 names = ["spine03", "neck01", "head", "eye.L"]
 parts = [tube((0, -0.3, 0), (0, 0.2, 0), 0.13, 0), tube((0, 0.2, 0), (0, 0.3, 0), 0.05, 1), tube((0, 0.3, 0), (0, 0.5, 0), 0.09, 2), tube((-0.03, 0.42, 0.085), (0.03, 0.42, 0.085), 0.005, 3)]
 v, own = np.concatenate([p[0] for p in parts]), np.concatenate([p[2] for p in parts])

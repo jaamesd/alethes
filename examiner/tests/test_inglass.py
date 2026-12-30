@@ -44,6 +44,8 @@ check("a body's own light comes after the rest", len(s["glass"]["front"][0]) == 
 
 alone = relit(dict(glass=dict(front=[[1.0, 0.5, 0, 0.1, 1, 1, 1, 0.9, 1, 1.1]])), {}, dict(front=np.array([[0.3, 0.2, 0.1, 0.0]])))["glass"]["front"][0]
 check("and is put in where the room's could not be told", alone[:10] == [1.0, 0.5, 0, 0.1, 1, 1, 1, 0.9, 1, 1.1] and alone[10:] == [0.3, 0.2, 0.1])
+none = relit({}, {}, dict(front=np.array([[0.3, 0.2, 0.1, 0.0]] * 3)))["glass"]["front"]
+check("also where that camera had no record, or one without tints", none == [[1, 1, 0, 0, 1, 1, 1, 1, 1, 1, 0.3, 0.2, 0.1]] * 3 and len(relit(dict(glass=dict(front=[[1.0, 0.5, 0, 0.1]])), {}, dict(front=np.array([[0.3, 0.2, 0.1, 0.0]])))["glass"]["front"][0]) == 13)
 plain = tone(np.full((900, 3), 0.2), np.full((900, 3), 0.08), shift=False)
 check("a gain alone is the whole of it", abs(plain[3]) < 1e-6 and np.abs(plain[:3] * 0.2 - 0.08).max() < 0.01)
 
@@ -64,6 +66,11 @@ rows[:, 18:] = 0
 half = np.sqrt(0.5)
 colour, solid = next(drawn(rows, p, 1.0, np.array([np.diag([1.0, -1, -1])]), np.array([[0.0, 0, 2.5]]), K[None], 90, 160, lambda n, x: (x[:, [2, 1, 0]] * [1, 1, -1] - [0.5, 0, 0], np.tile([half, 0, half, 0], (len(x), 1)), np.ones(len(x)))))
 check("a body is drawn as it stood: turned a quarter round, the wall is seen edge on", np.squeeze(solid)[80].max() > 0.5 and (np.squeeze(solid)[80] > 0.5).sum() < 25)
+rows[:, 18:] = [128, 128]
+for turn, want in (([1.0, 0, 0, 0], 1.0), ([0, 0, 1.0, 0], 0.0)):  # its filmed side to the camera, then half round
+    _, solid = next(drawn(rows, p, 1.0, np.array([np.diag([1.0, -1, -1])]), np.array([[0.0, 0, 2.5]]), K[None], 90, 160, lambda n, x: (x, np.tile(turn, (len(x), 1)), np.ones(len(x)))))
+    check(f"a body's piece turned {'to' if want else 'away from'} the camera is {'there' if want else 'not'}", abs(np.squeeze(solid)[80, 45] - want) < 0.05)
+rows[:, 18:] = 0
 _, solid = next(drawn(rows, p, 1.0, np.array([np.diag([1.0, -1, -1])]), np.array([[0.0, 0, 2.5]]), K[None], 90, 160, lambda n, x: (x, np.tile([1.0, 0, 0, 0], (len(x), 1)), np.zeros(len(x)))))
 check("and what this way of holding does not show is left out", np.squeeze(solid).max() < 0.01)
 assert not bad
