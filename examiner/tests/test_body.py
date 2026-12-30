@@ -152,7 +152,7 @@ for q in range(len(V["i"])):
             kp[[5 + j, 7 + j, 9 + j, 91 + 21 * j]] = see(true2[i, [names.index(f"{b}.{s}") for b in ("upperarm01", "lowerarm01", "wrist", "wrist")]])
             kp[[91 + 21 * j + k for k in FINGERS.values()]] = see(true2[i, [more.index(f"{b}.{s}") for b in FINGERS]])
             sc[[5 + j, 7 + j, 9 + j, 91 + 21 * j, *(91 + 21 * j + k for k in FINGERS.values())]] = 2.4  # seen, not clearly
-        for k, v in dict(q=q, kp=kp + rng.normal(0, 3, kp.shape), s=sc, shows=np.zeros(133, bool)).items():
+        for k, v in dict(q=q, kp=kp + rng.normal(0, 3, kp.shape), s=sc, shows=-np.ones(133)).items():
             H2[k].append(v)
 B2, H2 = {k: np.array(v) for k, v in B2.items()} | dict(names=np.array(more), parents=np.array(up_), rest=rest2), {k: np.array(v) for k, v in H2.items()}
 _, a5, _, held2 = fit(B2, V, (headR, true2[:, h] + np.einsum("nij,j->ni", headR, [0, 0.03, 0.06])), (pr, pc2, np.ones(n, bool)), 0 * hold, steps=600, hands=H2, middle=middle, say=lambda *x, **y: None)

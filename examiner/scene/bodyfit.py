@@ -72,7 +72,7 @@ def before_it(V, hands, phone, hold, h, side, middle):
         with np.errstate(divide="ignore", invalid="ignore"):
             x = eye[:2] - ray[:, :2] * (eye[2] / ray[:, 2])[:, None]
         on = (np.abs(x - middle) < np.array(HALF) - 0.004).all(1) & (s[p] > 2)
-        told[int(eye[2] > 0)] = np.r_[told[int(eye[2] > 0)], np.where(on, np.where(shows[p], 1.0, -1.0), 0)[None]]
+        told[int(eye[2] > 0)] = np.r_[told[int(eye[2] > 0)], np.where(on, shows[p], 0)[None]]
     out = int(len(told[1]) > len(told[0]))
     t = told[out]
     many = (t != 0).sum(0)
@@ -458,11 +458,16 @@ if __name__ == "__main__":
         ok = ~kept_out(V["i"][hands["q"]])
         hands = {k: v[ok] for k, v in hands.items()}
         hands = inside(hands, V["edge"][hands["q"]] if "edge" in V else None)
-        shows = []  # whether the person is seen at each point: over the phone, only what lies on it is
+        shows = []  # whether the person is seen at each point, 1 or -1: over the phone, only what lies on it is. 0 where no picture could tell
         for q, kp in zip(hands["q"], hands["kp"]):
             u, v = np.round(kp).astype(int).clip(0, [719, 1279]).T
             at_ = [cv2.imread(f"{src}/{k}/{V['name'][q]}.png", 0) for k in ("person", "use")]
-            shows.append((at_[0][v, u] > 127) & (at_[1][v, u] > 127))
+            told = np.full(len(kp), os.path.exists(f"{w}/parts/{V['name'][q]}.png"))  # without its parts named, all that lies over the phone was left out
+            if len(P["led"]) and "b" in P["cams"] and str(V["name"][q])[0] == "b":
+                j, i = list(P["cams"]).index("b"), int(V["i"][q])
+                x = V["K"][q] @ (V["R"][q] @ (P["C"][j, i] + P["R"][j, i] @ P["led"] - V["C"][q]))
+                told &= ~(np.hypot(*(kp - x[:2] / x[2]).T) < 70)  # nor does the light show what lies about it
+            shows.append(np.where((at_[0][v, u] > 127) & (at_[1][v, u] > 127), 1.0, -1.0) * told)
         hands["shows"] = np.array(shows)
     hp = np.load(heads(w))
     mark = dict(zip(hp["use"].tolist(), hp["X"] * float(hp["width"])))

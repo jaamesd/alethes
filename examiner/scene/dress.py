@@ -203,18 +203,20 @@ def read(src):
     return {k: v[keep] for k, v in rows.items()}, body, dict(zip(names, rest)), at
 
 
-def bare(skin):
-    """Whether the chest was filmed in the face's own colour, or cannot be told: by both cameras together, and by the one that saw most of it,
-    as each has its own idea of white. skin: skin.npz"""
-    face, chest = skin["head"], ~skin["head"] & (np.abs(skin["x"][:, 0]) < 0.13) & (skin["x"][:, 2] > 0.1)
+def bare(skin, unlike=0.13, light=0.1):
+    """Whether the front of the chest was filmed in the face's own colour, or cannot be told. Every camera that really saw it has to say it is dressed:
+    one that got little of the light tells no colour. skin: skin.npz"""
+    x, tone = skin["x"], skin["tone"]
+    chest = ~skin["head"] & (np.abs(x[:, 0]) < 0.13) & (x[:, 2] > 0.1) & (skin["n"][:, 1] < -0.3)
+    got = tone[chest, :, 3].sum(0)
 
-    def apart(tone):
-        of = lambda m: np.median(tone[m, :3] / tone[m, 3:], 0) if m.sum() > 50 else np.full(3, np.nan)
-        a, b = of(face & (tone[:, 3] > 0)), of(chest & (tone[:, 3] > 0))
+    def apart(c):
+        of = lambda m: np.median(tone[m, c, :3] / tone[m, c, 3:], 0) if m.sum() > 50 else np.full(3, np.nan)
+        a, b = of(skin["head"] & (tone[:, c, 3] > 0)), of(chest & (tone[:, c, 3] > 0))
         return np.linalg.norm(a / a.mean() - b / b.mean())
 
-    most = (skin["tone"][chest, :, 3] > 0).sum(0).argmax()
-    return not (apart(skin["tone"].sum(1)) >= 0.13 and apart(skin["tone"][:, most]) >= 0.13)  # not known counts as bare
+    saw = [c for c in range(tone.shape[1]) if got[c] > light * got.max()]
+    return not (saw and all(apart(c) >= unlike for c in saw))  # not known counts as bare
 
 
 if __name__ == "__main__":

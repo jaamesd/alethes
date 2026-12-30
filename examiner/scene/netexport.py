@@ -146,8 +146,9 @@ def bent(i, d=None):
     c = node[hold]; e = P["means"][:, None] - c; g = np.exp(-(e ** 2).sum(-1) / (2 * rad[hold] ** 2)) + 1e-6; g /= g.sum(1, keepdims=True); M = Ro.from_quat(nq[i][:, [1, 2, 3, 0]]).as_matrix()
     if d is not None: return (np.einsum("nkij,ni->nkj", M[hold], d) * g[..., None]).sum(1)  # a direction back to rest
     return ((np.einsum("nkij,nkj->nki", M[hold], e) + nx[i][hold]) * g[..., None]).sum(1)
-def on_the_phone():
-    """How far each piece of a finger that is seen over the phone, and yet lies within it or beyond, has to come out to lie on it; in the person at rest"""
+def on_the_phone(off=.003, far=50):
+    """How far each piece of a finger that is seen over the phone, and yet lies within it or beyond, has to come out to lie on it, or `off` above it; or to go back that is hidden by it. In the
+    person at rest. far: of all instants, in percent, how many it is to hold for"""
     if not os.path.exists(src + "/body.npz"): return 0
     from bodyfit import HALF, MIDDLE, SKIN, THICK
     from skin import Body
@@ -161,15 +162,15 @@ def on_the_phone():
         lo_, hi_ = np.full(len(own), -9.), np.full(len(own), 9.)
         for k, b in enumerate(N["grip_part"]):
             if f"{b}.{side}" in names and str(b) != "wrist": on = own == names.index(f"{b}.{side}"); lo_[on], hi_[on] = N["grip_low"][h, k], N["grip_high"][h, k]
-        lo_, hi_ = np.where(lo_ > 0, lo_ - SKIN + .003, -9.), np.where(hi_ < 0, hi_ + SKIN - .003, 9.)  # told to lie on it; how far off a finger may be is no reason to move it
+        lo_, hi_ = np.where(lo_ > 0, lo_ - SKIN + off, -9.), np.where(hi_ < 0, hi_ + SKIN - off, 9.)  # told to lie on it; how far off a finger may be is no reason to move it
         J = np.flatnonzero(((lo_ > -1) | (hi_ < 1)) & (a_[:, min(h, a_.shape[1] - 1)] >= .5 * a_.max(1)))
         if not len(J): continue
-        x = np.median([(bent(i)[J] - Z["C"][0][i]) @ Z["R"][0][i] for i in I], 0); over = (np.abs(x[:, :2] - mid) < np.array(HALF) + .004).all(1)
-        up = (np.maximum(lo_[J] - x[:, 2], 0) - np.maximum(x[:, 2] - hi_[J], 0)) * over; J, up = J[up != 0], up[up != 0].clip(-.05, .05)
+        x = np.array([(bent(i)[J] - Z["C"][0][i]) @ Z["R"][0][i] for i in I]); least, most = np.percentile(x[..., 2], [100 - far, far], 0); x = np.median(x, 0); over = (np.abs(x[:, :2] - mid) < np.array(HALF) + .004).all(1)
+        up = (np.maximum(lo_[J] - least, 0) - np.maximum(most - hi_[J], 0)) * over; J, up = J[up != 0], up[up != 0].clip(-.05, .05)
         i = I[len(I) // 2]; d = np.zeros((len(own), 3)); d[J] = up[:, None] * Z["R"][0][i][:, 2]; back = bent(i, d); move[J] = back[J] / np.maximum(np.linalg.norm(back[J], axis=1, keepdims=True), 1e-9) * np.abs(up)[:, None]; count += len(J)
     print("pieces of fingers brought out onto the phone", count, "mostly by mm", round(1000 * float(np.median(np.linalg.norm(move[move.any(1)], axis=1))), 1) if count else 0)
     return move
-if not q.get("whole"): P["means"] = P["means"] + on_the_phone()  # a learned hand has its form already
+P["means"] = P["means"] + (on_the_phone(.001, 90) if q.get("whole") else on_the_phone())  # a learned hand has its form already: only what would stand in the phone gives way
 use = np.arange(0, len(Cs), 6); fp = 0
 for i in use:
     x = bent(int(V["i"][i])); y = (x - Cs[i]) @ Rs[i].T; u = y[:, :2] / np.maximum(y[:, 2:], .02) * [Ks[i][0, 0], Ks[i][1, 1]] + Ks[i][:2, 2]; on = (y[:, 2] > .05) & (u > 0).all(1) & (u < [720, 1280]).all(1); d = Cs[i] - x; fp = fp + bent(int(V["i"][i]), d / np.linalg.norm(d, axis=1, keepdims=True)) * on[:, None]

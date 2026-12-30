@@ -900,7 +900,7 @@ def fine(w, least=WORTH_SHOWING):
     if not all(v >= least for v in made["held_out_db"].values()):  # nor what is no number
         log(f"held-out frames come back at {made['held_out_db']} dB, which is too little")
         return False
-    if made.get("cover", 1.0) < COVER:
+    if not made.get("cover", 1.0) >= COVER:
         log(f"only {made['cover']:.2f} of the person in held-out frames is drawn at all")
         return False
     return True

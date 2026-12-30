@@ -321,7 +321,7 @@ class Unfilmed:
     def learn(s):  # its colours as the pictures have them: what was filmed nearby, of the same sort, says how far they are off
         known = (s.shown > 6).cpu().numpy(); x = s.G["means"].cpu().numpy(); c = s.colour.cpu().numpy(); own = (Pe["sh"][:nP, 0] * C0 + .5).cpu().numpy(); solid_ = (torch.sigmoid(Pe["logit_opac"][:nP]) > .3).cpu().numpy(); d, j = cKDTree(Pe["means"][:nP].cpu().numpy()[solid_]).query(x[known], 6, workers=-1)
         if len(d) == 0 or (d[:, 0] < .01).sum() < 300: return  # too little was filmed to go by
-        ok = d[:, 0] < .01; now = own[solid_][j[ok]].mean(1); was = c[known][ok];
+        ok = (d[:, 0] < .01) & np.isfinite(d[:, -1]); now = own[solid_][j[ok]].mean(1); was = c[known][ok];
         # over a wide patch, as light changes: over a narrow one, what lay behind a finger or an arm would colour it
         g_ = np.random.default_rng(0); few = g_.permutation(len(was))[:30000]; at_ = g_.permutation(nP)[:20000]; T = cKDTree(np.c_[x[known][ok][few] / .12, was[few] / .1]); _, j = T.query(np.c_[x[at_] / .12, c[at_] / .1], min(300, len(few)), workers=-1)
         by = ((np.median(now[few][j], 1) + .03) / (np.median(was[few][j], 1) + .03)).clip(.5, 2); hand_ = WHOLE["hand"]
@@ -343,7 +343,7 @@ X_K = lambda K, sc: torch.tensor(np.diag([sc, sc, 1.]) @ np.array(K, float), dty
 hasP = {q: float((PM[q] > 127).float().mean()) > .004 for q in range(N)}
 TEACH = Unfilmed() if WHOLE is not None and o["side"] else None
 if TEACH is not None:
-    f_ = [WHOLE["head"] > .5] + [WHOLE["hand"] & ((WHOLE["x"][:, 0] > 0) == a) for a in (True, False)] + [WHOLE["x"][:, 2] > .15]; TEACH.close = [X(np.random.default_rng(0).choice(np.flatnonzero(a if a.any() else f_[0]), 400)).long() for a in f_]
+    f_ = [WHOLE["head"] > .5] + [WHOLE["hand"] & ((WHOLE["x"][:, 0] > 0) == a) for a in (True, False)] + [WHOLE["x"][:, 2] > .15]; TEACH.close = [X(np.random.default_rng(0).choice(np.flatnonzero(a if a.any() else np.ones(len(a), bool)), 400)).long() for a in f_]
 for it in range(1, steps + 1):
     p = it / steps
     if TEACH is not None and (it == 200 or it % 500 == 0 and it <= .6 * steps): TEACH.learn()
@@ -424,7 +424,7 @@ for q in train[::3]:
 Pe["shown"] = shown / len(train[::3])
 torch.save(dict(R={k: v[:nR].detach().cpu() for k, v in Rm.items()}, P={k: v[:nP].detach().cpu() for k, v in Pe.items()}, node=node.cpu(), nq=nq.detach().cpu(), nx=nx.detach().cpu(), rad=rad.detach().cpu(), hold=hold.cpu(), dq=dq.detach().cpu(), dc=dc.detach().cpu(), lr=lr_.detach().cpu(), lp=lp_.detach().cpu(), opt=o, whole=WHOLE is not None, ref=ref, cam=cam_.detach().cpu(), hold_of=hold_of, main=main), out + "/duo.pt")
 # ---- pictures kept out: only the camera and the light are found again; the person stands where the neighbouring instants put them
-psnr = lambda e, m: -10 * math.log10(max(1e-9, float((e * m).sum() / m.sum().clamp_min(1)))); rows, sheet, cover, unscored = {}, [], [], []; names = {0: "f direct", 1: "f mirror", 2: "b direct", 3: "b mirror"}
+psnr = lambda e, m: -10 * math.log10(max(float((e * m).sum() / m.sum().clamp_min(1)), 1e-9)); rows, sheet, cover, unscored = {}, [], [], []; names = {0: "f direct", 1: "f mirror", 2: "b direct", 3: "b mirror"}
 for q in sorted(test, key=lambda q: (kind[q], q)):
     same = [t for t in train if kind[t] == kind[q]]
     if not same: unscored.append(str(V["name"][q])); continue  # nothing like it was learned from: there is no light to begin with
