@@ -97,6 +97,7 @@ most = torch.tensor([[0.12]])
 hue = lambda c: (c / c.sum(1, keepdim=True))[0]
 expect("skin before a shirt keeps its hue", (hue(tinted(shirt, skin_, most)) - hue(skin_)).abs().max() < 0.03, hue(tinted(shirt, skin_, most)).numpy().round(3))
 expect("a strap on it may be black", tinted(0.4 * skin_, skin_, most).allclose(0.4 * skin_))
+expect("but not a finger", tinted(0.2 * skin_, skin_, most, torch.tensor([[0.1]])).norm() > skin_.norm() - 0.121)
 dim = torch.tensor([[0.0, 0.025, 0.0]])
 expect("nor does what is all but black take another", (tinted(dim, skin_, most) - tinted(dim, skin_, most).mean()).abs().max() < 0.015, tinted(dim, skin_, most).numpy().round(3))
 expect("and may be lit", torch.allclose(tinted(1.2 * skin_, skin_, most), 1.2 * skin_))
