@@ -103,3 +103,42 @@ def test_no_screen_in_view():
     slots, at, _, _ = film(frames=30)
     got, info = newest.find(at, [None] * 30, slots)
     assert got == [None] * 30 and info["status"] == "skipped"
+
+
+# texts and the masks Apple's generator gave them
+APPLES = {
+    0: ("ADAFMVVNS7DHVGEYS3EQCBS4", "QQENQIFWBQT32ZMMCMWBNNVB", "SC4X6HXL5SWK255GK6F77JYT"),
+    1: ("4MODHOSESQZJBFEIREAPA3LZ", "XJWV4XHVRBNLQIMVHHCTCGKZ", "ZJMX5GGXUQF6TMVU7QCA6YET"),
+    2: ("IWPUIOPO7ORRWWPPLVIVP4LZ", "V7AUXFZOHFMRDFEEOFASNYR4", "RRBSS4HRLPMQNNNPPX27LLB2"),
+    3: ("MSO22PF3RPZP7TJ5KHQ3AOAX", "KQH6X2LT6YXDCWBJWQTBTILT", "EA3A74RYY2KGU5ZH4CI3WR5A"),
+    4: ("F5ZFCB4V22FWB4OT7ZKWX3H4", "5F3AEBFF27A6PMITZUGALA4N", "OOXDIDXF7OCJ3QZOIKBJAWGL"),
+    5: ("7XAABU3UHQN55FZC5JAYMS4A", "4O4NAQF73ETBMBRQH4OSUCXG"),
+    6: ("4EBTGSRAOMQS2PNU4OALOCRC", "E27NEQTLYYYJ7YLYNZFDGBHC", "GPBS6XHXKNQ7CLCHOJTRCGU2"),
+    7: ("54BE5CLO6SBD3DLLK5RKP7Z5", "PDBCKQQVMRPY3HOTLBAYWEF6", "T44MX5P445U7FCS2OSMGDJA2"),
+}
+
+
+def test_the_generators_mask_is_known_beforehand():
+    texts = [(t, m) for m, ts in APPLES.items() for t in ts]
+    got = newest.usual_mask([newest.codes(t) for t, _ in texts])
+    assert np.mean([g == m for g, (_, m) in zip(got, texts)]) > 0.9
+
+
+def test_a_faint_code_in_a_few_lines():
+    """The lower six lines hold 30 % of the newest code and 70 % of the one before, the rest the one before and the one
+    before that; every text starts alike, as the texts of one recording do."""
+    rng = np.random.default_rng(8)
+    text = lambda: "TESTTEST" + "".join(rng.choice(list("ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"), 16))
+    slots = [{"index": k, "t_ms": 1000 + k * 16.667, "symbol": 0, "qr": text(), **({"qr2": text()} if k % 12 == 6 else {})} for k in range(200)]
+    all_masks = [newest.codes(s["qr"]) for s in slots]
+    drawn = [c[m].reshape(21, 21) for c, m in zip(all_masks, newest.usual_mask(all_masks))]
+    at, lights = [], []
+    for k in range(24, 124):
+        mix = 0.5 * drawn[k - 1] + 0.5 * drawn[k - 2]
+        mix[15:] = 0.3 * drawn[k][15:] + 0.7 * drawn[k - 1][15:]
+        at.append(slots[k]["t_ms"] + 2.8)
+        lights.append(np.array([0.1 + 0.6 * mix.ravel() + rng.normal(0, 0.06, 441), rng.normal(0.4, 0.02, 441)]))
+    got, info = newest.find(at, lights, slots)
+    assert np.mean([g == k for g, k in zip(got, range(24, 124))]) > 0.8 and all(g is None or g <= k for g, k in zip(got, range(24, 124)))
+    shifted = [dict(s, qr=slots[(k + 97) % 200]["qr"]) for k, s in enumerate(slots)]
+    assert all(g is None for g in newest.find(at, lights, shifted)[0])

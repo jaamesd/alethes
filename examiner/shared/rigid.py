@@ -55,6 +55,13 @@ LAGS_S = np.arange(-MAX_LAG_S, MAX_LAG_S + 1e-9, 1.0 / 60.0)
 DEFAULT_FOV_DEG = 60.0
 # version 1 symbols, as the phone app draws them
 DEFAULT_MODULES = 21
+# where a square's light is compared, in squares from its middle
+EVEN_AT = np.array([-0.3, 0.0, 0.3])
+# a fit that leaves the middle square no more uneven than this is right; one a square off leaves it at 0.3 or more,
+# and a picture of several codes at once may too
+MAX_UNEVEN = 0.2
+# finder patterns seen whole agree with one fit to this many squares; one half hidden is off by 0.3 to 0.8
+MAX_OFF = 0.2
 
 B = np.diag([-1.0, -1.0, 1.0])
 FLIP_Y = np.diag([1.0, -1.0, 1.0])
@@ -227,12 +234,144 @@ def refine_fiducial(gray, h, centre, layout, search):
     return apply_h(m, [(cx, cy)])[0]
 
 
+def _pinned(idx):
+    """Do these finder patterns fix the fit by themselves? Four of the six lie on one line down the
+    screen's side, so both of the other side's are needed."""
+    return len(idx) >= 4 and {1, 4} <= set(idx)
+
+
 def _fit_h(layout_pts, image_pts):
     layout_pts, image_pts = np.asarray(layout_pts, float), np.asarray(image_pts, float)
     if len(layout_pts) == 4:
         return cv2.getPerspectiveTransform(np.float32(layout_pts), np.float32(image_pts))
     h, _ = cv2.findHomography(layout_pts, image_pts, 0)
     return h
+
+
+class Grid:
+    """The squares of both codes in one picture. Light changes only between squares, so a fit is right
+    where every square is even inside, whatever the codes say."""
+
+    def __init__(self, gray, layout):
+        n, k = DEFAULT_MODULES, len(EVEN_AT)
+        self.gray, self.layout, self.spots = gray, layout, k * k
+        self.middle, self.unit = layout.centres.mean(axis=0), float(layout.sides.mean())
+        # square by square, k * k spots in each
+        row, col, i, j = (v.ravel() for v in np.meshgrid(np.arange(n), np.arange(n), EVEN_AT, EVEN_AT, indexing="ij"))
+        at = np.c_[(col + 0.5 + j) / n - 0.5, 0.5 - (row + 0.5 + i) / n]
+        points = np.concatenate([(at * s + c - self.middle) / self.unit for c, s in zip(layout.centres, layout.sides)])
+        self.points = np.c_[points, np.ones(len(points))]
+        self.scale = np.array([[self.unit, 0, self.middle[0]], [0, self.unit, self.middle[1]], [0, 0, 1.0]])
+
+    def blurred(self, h, squares):
+        wide = _local_scale(h, self.middle, self.unit) * self.layout.module
+        if not np.isfinite(wide) or not 3.0 <= wide <= 200.0:
+            return None
+        q = apply_h(h, np.vstack([self.layout.qr_corners(0), self.layout.qr_corners(1)]))
+        lo, hi = np.floor(q.min(axis=0) - 4 * wide).astype(int), np.ceil(q.max(axis=0) + 4 * wide).astype(int)
+        lo, hi = np.maximum(lo, 0), np.minimum(hi, [self.gray.shape[1], self.gray.shape[0]])
+        if (hi - lo < 20).any():
+            return None
+        return cv2.GaussianBlur(self.gray[lo[1]:hi[1], lo[0]:hi[0]], (0, 0), max(0.6, squares * wide)).astype(np.float32), lo
+
+    def _apart(self, v):
+        """Each spot's light less its square's."""
+        v = v.reshape(-1, self.spots, *v.shape[1:])
+        return (v - v.mean(axis=1, keepdims=True)).reshape(-1, *v.shape[2:])
+
+    def residual(self, m, light, of=slice(None)):
+        q = self.points[of] @ m.T
+        with np.errstate(all="ignore"):
+            at = q[:, :2] / q[:, 2:3] - light[1]
+        height, width = light[0].shape
+        if not np.isfinite(at).all() or at.min() < 0 or at[:, 0].max() > width - 1 or at[:, 1].max() > height - 1:
+            return None, 0.0, None
+        at = at.astype(np.float32)
+        v = cv2.remap(light[0], at[:, 0], at[:, 1], cv2.INTER_LINEAR).ravel()
+        return self._apart(v), float(v.std()), (q, at)
+
+    def slopes(self, m, seen, rise, of=slice(None)):
+        """How each spot's light, less its square's, changes with the fit's eight freedoms."""
+        q, at = seen
+        gx, gy = (cv2.remap(g, at[:, 0], at[:, 1], cv2.INTER_LINEAR).ravel() for g in rise)
+        u, v = q[:, 0] / q[:, 2], q[:, 1] / q[:, 2]
+        along = [(gx * (m[0, r] - u * m[2, r]) + gy * (m[1, r] - v * m[2, r])) / q[:, 2] for r in range(3)]
+        return self._apart(np.stack([along[r] * self.points[of, c] for r in range(3) for c in range(3)][:8], axis=1))
+
+    def spread(self, e):
+        return np.sqrt((e * e).reshape(-1, self.spots).mean(axis=1))
+
+    def uneven(self, h, light=None):
+        """How uneven the middle square is, as a share of the contrast, in the worse of the two codes."""
+        light = self.blurred(h, 0.12) if light is None else light
+        if light is None:
+            return math.inf
+        e, _, seen = self.residual(h @ self.scale, light)
+        if e is None:
+            return math.inf
+        v = cv2.remap(light[0], seen[1][:, 0], seen[1][:, 1], cv2.INTER_LINEAR).reshape(2, -1)
+        contrast = v.std(axis=1)
+        return math.inf if contrast.min() < 5 else float((np.median(self.spread(e).reshape(2, -1), axis=1) / contrast).max())
+
+    def settle(self, h, code=None):
+        """The fit moved to where the squares are even, those of one code or of both, and how uneven they stay."""
+        half = len(self.points) // 2
+        of = slice(None) if code is None else slice(code * half, (code + 1) * half)
+        for squares, rounds in ((0.35, 8), (0.12, 8)):
+            light = self.blurred(h, squares)
+            if light is None:
+                return h, math.inf
+            rise = [cv2.Sobel(light[0], cv2.CV_32F, *d, ksize=3, scale=1 / 8) for d in ((1, 0), (0, 1))]
+            m = h @ self.scale
+            m, damp = m / m[2, 2], 1e-2
+            e, contrast, seen = self.residual(m, light, of)
+            if e is None or contrast < 5:
+                return h, math.inf
+            for _ in range(rounds):
+                # squares under something else on the screen stay uneven and count little
+                w = np.repeat(1 / (1 + self.spread(e) / (0.25 * contrast)) ** 2, self.spots)
+                j = self.slopes(m, seen, rise, of)
+                a, b = (j * w[:, None]).T @ j, j.T @ (w * e)
+                d = -np.linalg.solve(a + damp * np.diag(np.diag(a) + 1e-9), b)
+                new = m @ (np.eye(3) + np.r_[d, 0].reshape(3, 3))
+                after, _, there = self.residual(new, light, of)
+                if after is not None and (w * after * after).sum() < (w * e * e).sum():
+                    m, e, seen, damp = new / new[2, 2], after, there, damp / 4
+                    if np.abs(d).max() < 3e-4:
+                        break
+                else:
+                    damp *= 8
+            h = m @ np.linalg.inv(self.scale)
+        return h, self.uneven(h, light)
+
+
+def _without_perspective(layout_pts, image_pts):
+    a, *_ = np.linalg.lstsq(np.c_[layout_pts, np.ones(len(layout_pts))], image_pts, rcond=None)
+    return np.vstack([a.T, [0, 0, 1.0]])
+
+
+def on_grid(gray, h, layout, found):
+    """A fit checked against the codes' squares. One that misses them is sought again from one code at a
+    time: a finder pattern half under a notification is found, but beside where it is, and only its own
+    code suffers. None where the fit is right, or where no clearly better one is found."""
+    grid = Grid(gray, layout)
+    before = grid.uneven(h)
+    idx = [i for i, p in enumerate(found) if p is not None]
+    off = np.linalg.norm(apply_h(h, layout.fiducials[idx]) - np.array([found[i] for i in idx]), axis=1).max()
+    if before <= MAX_UNEVEN and _pinned(idx) and off <= MAX_OFF * _local_scale(h, layout.centres.mean(axis=0), layout.module) * layout.module:
+        return None
+    best, best_uneven = None, 0.8 * before
+    for code in (None, 1, 0):
+        start = h
+        if code is not None:
+            own = [3 * code + i for i in range(3)]
+            if any(found[i] is None for i in own):
+                continue
+            start, _ = grid.settle(_without_perspective(layout.fiducials[own], np.array([found[i] for i in own])), code)
+        got, uneven = grid.settle(start)
+        if uneven < best_uneven:
+            best, best_uneven = got, uneven
+    return best
 
 
 def _readings(symbols, layout):
@@ -284,34 +423,47 @@ def locate(gray, symbols, layout):
         return miss
     readings.sort(key=lambda r: r[0], reverse=True)
     key, assign, h, found, lp, ip = readings[0]
-    # one symbol cannot tell its own transposition: the other's finders must break the tie
-    if len(assign) == 1 and (key[0] < 2 or (len(readings) > 1 and readings[1][0][0] == key[0])):
-        return miss
+    # one symbol cannot tell its own transposition: the other's finders must break the tie. A notification
+    # hides two of them for seconds, so the third will do where no other reading finds any
+    if len(assign) == 1:
+        rival = readings[1][0][0] if len(readings) > 1 else 0
+        if rival == key[0] or (key[0] < 2 and (rival or key[1] < 3)):
+            return miss
     count = sum(p is not None for p in found)
     if count < 3:
         return dict(miss, fiducials=count)
     for _ in range(2):
         idx = [i for i, p in enumerate(found) if p is not None]
-        spans_both = len({i // 3 for i in idx}) == 2 and len(idx) >= 4
         fp, fi = layout.fiducials[idx], np.array([found[i] for i in idx])
         # the coarse corners only steady the fit while the precise points are too few
-        h = _fit_h(fp, fi) if spans_both else _fit_h(np.vstack([fp] * 3 + [lp]), np.vstack([fi] * 3 + [ip]))
+        h = _fit_h(fp, fi) if _pinned(idx) else _fit_h(np.vstack([fp] * 3 + [lp]), np.vstack([fi] * 3 + [ip]))
         again = [refine_fiducial(gray, h, f, layout, 1.0 * layout.module) for f in layout.fiducials]
         if sum(p is not None for p in again) < count:
             break
         found, count = again, sum(p is not None for p in again)
     idx = [i for i, p in enumerate(found) if p is not None]
-    spans_both = len({i // 3 for i in idx}) == 2 and len(idx) >= 4
+    pinned = _pinned(idx)
     fp, fi = layout.fiducials[idx], np.array([found[i] for i in idx])
+    better = on_grid(gray, h, layout, found)
+    if better is not None:
+        h = better
+        found = [refine_fiducial(gray, h, f, layout, 0.5 * layout.module) for f in layout.fiducials]
+        # a reader's corners are rough, the one without a finder pattern most of all; the grid's are not
+        lp = np.vstack([layout.qr_corners(0), layout.qr_corners(1)])
+        ip = apply_h(h, lp)
+        idx = [i for i, p in enumerate(found) if p is not None]
+        pinned = _pinned(idx)
+        fp, fi = layout.fiducials[idx], np.array([found[i] for i in idx]).reshape(-1, 2)
     return {
         "located": True,
         "fiducials": len(idx),
+        "found": idx,
         "symbols": len(symbols),
         "h": h,
         "mirrored": is_mirrored(h),
-        "single": not spans_both,
-        "layout_points": fp if spans_both else np.vstack([fp, lp]),
-        "image_points": fi if spans_both else np.vstack([fi, ip]),
+        "single": not pinned,
+        "layout_points": fp if pinned else np.vstack([fp, lp]),
+        "image_points": fi if pinned else np.vstack([fi, ip]),
     }
 
 
