@@ -821,7 +821,7 @@ From the front the person looked right, and from the side torn: gaps, flecks of 
 - **Skin on the shirt.** Pieces of the shirt behind an arm that lay a little off took its colour. The body keeps near its learned colour now, once that has the film's light: over patches of 12 cm, and one light for each whole hand. Over 3 cm fingers came out in the colour of what they were held before. A colour may be 0.12 lighter or darker than learned but only a fifth of that off in hue: at 0.07 in each of red, green and blue a quarter of the pieces near the wrist had turned the shirt's orange.
 - **Dropped on the way to the page.** `netexport.py` left out what no picture had been taken towards, which is what the learned person is for, and moved fingers by up to 5 cm onto the phone. Neither is done to a whole person.
 - **Cutting a piece in four** drew it 33 to 76 % off what it was, depending on how solid. Wider parts with less in each are 16 to 23 % off for all but the most solid.
-- **A bare chest** gets no learned person: no model makes up an unclothed body, and the pictures alone make it, as before. Nor does one that cannot be told. Told by the colour of face and chest: 0.05 to 0.08 apart when bare, 0.18 to 0.68 in a shirt, limit 0.13, which has to be met by both cameras together and by the one that saw most of the chest. Learned head and arms on a filmed trunk covered 0.81 of the person, where 0.98 is usual.
+- **A bare chest** gets no learned person: no model makes up an unclothed body, and the pictures alone make it, as before. Nor does one that cannot be told. Told by the colour of face and chest: 0.05 to 0.08 apart when bare, 0.20 to 0.48 in a shirt, limit 0.13, which every camera has to meet that got a tenth or more of the light the other got from it: one that saw a green shirt in deep shade had it 0.06 from the face. The model that names body parts is no help, it calls nine bare chests in ten clothed. What `join.py` closes on a trunk, bare or not, are gaps up to 7 cm from filmed skin, in the colours beside them. Learned head and arms on a filmed trunk covered 0.81 of the person, where 0.98 is usual.
 
 ## A shirt taken for a finger on the lens
 
@@ -842,3 +842,12 @@ That clip has its glass at 17 cm. The others kept theirs, with the same errors i
 
 The codes on the screen say which parts of the holding hand it hides, and the skeleton was told so, but gently, and only where a clear picture showed the hand. In one clip half of the joints over the phone lay before the screen,
 by up to 37 mm. Six times as strong and at all times, none do: 0.7 mm off at the middle and 3.1 at the worst tenth. The other joints are 0.1 cm further off in the pictures for it, the arms 0.2.
+
+A learned finger is thicker than the 8 mm the skeleton allows for, so with every joint behind the screen up to 5 mm of fingertip still came through it. On the way to the page such pieces go back to the phone's surface, where a real
+fingertip flattens too: 264 of 222,000 pieces, by 5.5 mm mostly. A hidden point now counts as behind only where a picture could have told: with the parts of the hand named, and away from the glare of the LED.
+
+**Pieces cut in four: the head's once, instead of all of them and the head's twice.** 22.85 and 21.29 dB against 22.82 and 21.35, 127,000 pieces instead of 302,000, a file of 4.6 MB instead of 7.3, and the fit takes less than half the time. From the side the cheek is a
+little coarser, the nose a little clearer, shirt and arms the same.
+
+**A finger on the lens, the check left as it is.** The sharpness of a rim is told less surely the weaker its contrast. A smaller constant made that even, and at once put a soft fingertip (3.13) beside a weak hard edge (3.09). As it is they stand at 2.59 and 2.70.
+A weak edge that keeps its place in every picture of a hand-held film was not met in any recording.

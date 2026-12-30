@@ -236,10 +236,9 @@ if __name__ == "__main__":
     # nothing is made up below what was filmed, nor below the hips
     keep = ~P["trunk"] | (P["x"][:, 2] > max(float(np.percentile(skin["x"][:, 2], 0.5)) - 0.03, at["hips"][2] + 0.02))
     P = {k: v[keep] for k, v in P.items()}
-    for most in (0.004, 0.0025):  # the head first of all
-        part = P["head"] > 0.5 if most < 0.004 else np.ones(len(P["x"]), bool)
-        *new, j = finer(*(P[k][part] for k in "xqsa"), most)
-        new = dict(zip("xsa", new))
-        P = {k: np.concatenate([v[~part], new.get(k, v[part][j])]) for k, v in P.items()}
+    part = P["head"] > 0.5  # the body has nothing to gain by it
+    *new, j = finer(*(P[k][part] for k in "xqsa"), 0.0025)
+    new = dict(zip("xsa", new))
+    P = {k: np.concatenate([v[~part], new.get(k, v[part][j])]) for k, v in P.items()}
     np.savez(src + "/dressed.npz", **{k: v if v.dtype == bool else v.astype(np.float32) for k, v in P.items()})
     print("pieces", len(P["x"]), "of the head", int((P["head"] > 0.5).sum()))

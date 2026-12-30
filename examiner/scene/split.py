@@ -44,11 +44,14 @@ def hands_shown(i, score, hold_of, holds, every=8, held=()):
     return shown
 
 
-def tinted(c, ref, most):
-    """Colours no further from ref than most in brightness and a fifth of that in hue (tensors). A limb a little off its place
-    would otherwise leave skin on the shirt behind it, and take the shirt's colour"""
+def tinted(c, ref, most, dark=0.6):
+    """Colours no brighter than ref by more than most, no darker by more than dark, and no further off in hue than a fifth of most (tensors).
+    A limb a little off its place would otherwise leave skin on the shirt behind it, and take the shirt's colour; a watch may be black"""
+    import torch
+
+    most = torch.as_tensor(most, dtype=c.dtype, device=c.device)
     u = ref / ref.norm(dim=1, keepdim=True).clamp_min(1e-6)
     d = c - ref
     a = (d * u).sum(1, keepdim=True)
     b = d - a * u
-    return ref + a.clamp(-most, most) * u + b * (most / 5 / b.norm(dim=1, keepdim=True).clamp_min(1e-9)).clamp(max=1)
+    return ref + torch.minimum(torch.maximum(a, -most.clamp_min(dark)), most) * u + b * (most / 5 / b.norm(dim=1, keepdim=True).clamp_min(1e-9)).clamp(max=1)

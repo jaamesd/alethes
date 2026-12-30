@@ -93,6 +93,7 @@ skin_, shirt = torch.tensor([[0.45, 0.29, 0.23]]), torch.tensor([[0.8, 0.4, 0.1]
 most = torch.tensor([[0.12]])
 hue = lambda c: (c / c.sum(1, keepdim=True))[0]
 expect("skin before a shirt keeps its hue", (hue(tinted(shirt, skin_, most)) - hue(skin_)).abs().max() < 0.03, hue(tinted(shirt, skin_, most)).numpy().round(3))
+expect("a strap on it may be black", tinted(0.4 * skin_, skin_, most).allclose(0.4 * skin_))
 expect("and may be lit", torch.allclose(tinted(1.2 * skin_, skin_, most), 1.2 * skin_))
 
 # pictures
