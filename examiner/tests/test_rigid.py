@@ -180,6 +180,25 @@ def still_images(vp, layout_name, layout):
             ok = loc["located"] and loc["mirrored"] is mirrored and loc["fiducials"] == 6
             err = float(np.abs(loc["image_points"][:6] - truth).max()) if ok else float("nan")
             results.append(check(f"still, {layout_name}, {name}, {label}: handedness and all six finders", ok and err < 0.15, f"mirrored={loc['mirrored']} finders={loc['fiducials']} max error {err:.3f} px"))
+        # a notification over the upper code's first lines: its two finder patterns there are gone, or half there and found
+        # beside where they are; and the reader's guess at the corner without one is a square off
+        square, corners_all = layout.sides[0] / 21, np.vstack(corners)
+        near = lambda x, y: 4 * view(x, y)  # as large as the phone films it
+        large = np.full((4 * SIZE[1], 4 * SIZE[0], 3), 90, np.uint8)
+        vp.paste(large, layer, alpha, np.array([near(x, y) for x, y in body]))
+        where = np.array([near(x, y) for x, y in corners_all])
+        for lines in (3.2, 4.0, 7.5):
+            hidden, top = large.copy(), layout.centres[0] + [0, layout.sides[0] / 2]
+            half = 0.47 * SCREEN_W
+            banner = [(-half, top[1] + 3 * square), (half, top[1] + 3 * square), (half, top[1] - lines * square), (-half, top[1] - lines * square)]
+            cv2.fillConvexPoly(hidden, np.round([near(x, y) for x, y in banner]).astype(np.int32), (235, 225, 205))
+            rough = np.array([near(x, y) for x, y in seen[1]])
+            # bottom left in the layout, whichever way round the reader names it
+            guess = int(np.argmin([math.hypot(*(q - corners[1][3])) for q in seen[1]]))
+            rough[guess] += np.linalg.norm(where[5] - where[4]) / 21 * np.array([0.7, -0.7])
+            loc = rigid.locate(cv2.cvtColor(hidden, cv2.COLOR_BGR2GRAY), [(1, rough)], layout)
+            err = float(np.abs(rigid.apply_h(loc["h"], corners_all) - where).max()) / (np.linalg.norm(where[5] - where[4]) / 21) if loc["located"] else float("nan")
+            results.append(check(f"still, {layout_name}, {name}, {lines} lines under a notification: both codes' corners", loc["located"] and loc["mirrored"] is mirrored and err < 0.25, f"located={loc['located']} mirrored={loc['mirrored']} max error {err:.2f} squares"))
     return results
 
 

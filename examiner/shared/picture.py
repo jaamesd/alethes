@@ -39,7 +39,8 @@ SCREEN_COLOUR, CODES, LED = 1, 2, 4
 BACK_LEAD_MS = 1.4 / 30 * 1000
 # the screen is followed from a frame where it was read for at most this many frames
 TRACK_MAX_FRAMES = 20
-# ... and a followed frame counts only with this many of the six finder patterns found
+# ... and a followed frame counts only with this many of the six finder patterns found, or with all of one code's
+# and one of the other's: a notification covers the upper code's top two
 TRACK_MIN_FIDUCIALS = 5
 # the session's own QR in this many frames makes the recording a reflection
 MIN_QR_FRAMES = 5
@@ -347,7 +348,8 @@ def follow_screen(prev_gray, gray, h, mirrored, layout):
         return ("points disagree", 0 if inliers is None else int(inliers.sum()))
     guess = step @ h
     loc = rigid.locate(gray, [(w, rigid.apply_h(guess, layout.qr_corners(w))) for w in (0, 1)], layout)
-    if not loc["located"] or loc["fiducials"] < TRACK_MIN_FIDUCIALS or loc["single"] or loc["mirrored"] != mirrored:
+    enough = loc["located"] and (loc["fiducials"] >= TRACK_MIN_FIDUCIALS or loc["fiducials"] == 4 and {len([i for i in loc["found"] if i // 3 == w]) for w in (0, 1)} == {1, 3})
+    if not enough or loc["mirrored"] != mirrored:
         return ("finders not found", loc.get("fiducials", 0))
     loc["tracked"] = True
     return loc

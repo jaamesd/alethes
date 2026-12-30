@@ -21,9 +21,10 @@ except ImportError:
 MODULES = 21
 MASKS = 8
 MIN_Z = 6.0
-MIN_Z_PART = 8.0        # in a few lines of a code
 MIN_SHARE = 0.05
 MARGIN_Z = 1.5          # over the strongest impossible code
+SPREAD = 0.2            # a square's light is gathered around its middle with this sigma, in squares
+MASK_TRUST = 2.0        # how much better than the mask the generator should pick another must fit
 OLDEST_MS = 160.0       # nothing on screen is older
 LIGHT_MS = 12.0         # a frame gathers light for this long after it starts, and a code may come on meanwhile
 MIN_FRAMES = 20
@@ -56,16 +57,37 @@ def sample(frame, h, where):
         if part.size == 0:
             out.append(np.full(len(p), np.nan))
             continue
-        light = cv2.GaussianBlur((part.astype(np.float32) / 255) ** 2.2, (3, 3), 0).max(axis=2)
+        wide = float(np.linalg.norm(q[1] - q[0]))
+        light = cv2.GaussianBlur((part.astype(np.float32) / 255) ** 2.2, (0, 0), min(max(0.8, SPREAD * wide), 20.0)).max(axis=2)
         out.append(cv2.remap(light, q[:, 0] - np.float32(x0), q[:, 1] - np.float32(y0), cv2.INTER_LINEAR, borderValue=np.nan).ravel())
     return np.array(out)
 
 
 def codes(text):
-    """The light squares of a code under each of the eight masks; which one the
-    phone's generator picked is not in the text."""
+    """The light squares of a code under each of the eight masks."""
     make = lambda k: segno.make_qr(text, error="l", version=1, mask=k, boost_error=False).matrix
     return np.array([[1.0 - v for row in make(k) for v in row] for k in range(MASKS)])
+
+
+def usual_mask(lit):
+    """The mask Apple's generator picks, 99 times in 100: the QR standard's penalties, but the share of dark
+    squares counts as it is instead of in steps of 5 %. `lit` is what codes() gives, for any number of texts."""
+    dark = np.asarray(lit).reshape(-1, MASKS, MODULES, MODULES) < 0.5
+    cost = 20.0 * np.abs(dark.mean(axis=(2, 3)) - 0.5) * 10
+    alike = (dark[..., 1:, 1:] == dark[..., :-1, 1:]) & (dark[..., 1:, 1:] == dark[..., 1:, :-1]) & (dark[..., 1:, 1:] == dark[..., :-1, :-1])
+    cost += 3 * alike.sum(axis=(2, 3))
+    finder = np.array([1, 0, 1, 1, 1, 0, 1], bool)
+    for m in (dark, dark.swapaxes(2, 3)):
+        # a run of n >= 5 costs n - 2: 3 where five are first alike, 1 for each more
+        same = m[..., 1:] == m[..., :-1]
+        five = same[..., 3:] & same[..., 2:-1] & same[..., 1:-2] & same[..., :-3]
+        cost += five.sum(axis=(2, 3)) + 2 * (five & ~np.concatenate([np.zeros_like(five[..., :1]), five[..., :-1]], axis=-1)).sum(axis=(2, 3))
+        wide = np.concatenate([np.ones_like(m[..., :4]), m, np.ones_like(m[..., :4])], axis=-1)
+        light = ~(wide[..., 3:] | wide[..., 2:-1] | wide[..., 1:-2] | wide[..., :-3])
+        for i in range(MODULES - 6):
+            here = (m[..., i:i + 7] == finder).all(axis=-1)
+            cost += 40 * ((here & light[..., i]).sum(axis=2) + (here & light[..., i + 11]).sum(axis=2))
+    return cost.argmin(axis=1)
 
 
 def fit(y, lit, use):
@@ -114,21 +136,27 @@ def find(frame_ms, lights, slots):
         t = start[of[w]]
         return of[w][(t > frame_ms[i] - OLDEST_MS + late) & (t <= frame_ms[i] + ahead + late)]
 
-    # which mask each code wears: the one that explains the most, over the frames that could show it
+    # squares alike in every code, as those of the recording's own number are, do not tell codes apart either
+    first = np.array([shown(k)[0] for k in range(0, len(slots), max(1, len(slots) // 40))])
+    tells = first.std(axis=0) > 0
+    parts = [p & tells for p in PARTS]
+    # which mask each code wears: the generator's usual one, unless another explains far more over the frames that could show it
     score = {}
     for i in seen:
         for w in places:
             y = lights[i][w]
-            use = np.isfinite(y) & DATA
-            if use.sum() < 0.8 * DATA.sum():
-                continue
-            flat, *_ = np.linalg.lstsq(FLAT[use], y[use], rcond=None)
-            r = y[use] - FLAT[use] @ flat
-            for k in near(i, w):
-                m = shown(k)[:, use]
-                m = m - m.mean(axis=1, keepdims=True)
-                score[k] = score.get(k, 0) + np.maximum(0, m @ r / (np.linalg.norm(m, axis=1) * max(np.linalg.norm(r), 1e-9))) ** 2
-    mask = {k: int(np.argmax(v)) for k, v in score.items()}
+            for part in parts[:1] + parts[-1:]:
+                use = np.isfinite(y) & part
+                if use.sum() < 0.8 * part.sum():
+                    continue
+                flat, *_ = np.linalg.lstsq(FLAT[use], y[use], rcond=None)
+                r = y[use] - FLAT[use] @ flat
+                for k in near(i, w):
+                    m = shown(k)[:, use]
+                    m = m - m.mean(axis=1, keepdims=True)
+                    score[k] = score.get(k, 0) + np.maximum(0, m @ r / np.maximum(np.linalg.norm(m, axis=1) * np.linalg.norm(r), 1e-9)) ** 2
+    usual = dict(zip(score, usual_mask([shown(k) for k in score]))) if score else {}
+    mask = {k: int(np.argmax(v)) if v.max() > MASK_TRUST * v[usual[k]] else int(usual[k]) for k, v in score.items()}
     found, chance = [], [[] for _ in PARTS]
     for i in seen:
         for w in places:
@@ -138,25 +166,31 @@ def find(frame_ms, lights, slots):
             lit = np.array([shown(k)[mask.get(k, 0)] for k in mine])
             # as many as the real ones, and given the same choice among masks
             other = np.concatenate([shown(k) for k in later]) if len(later) else ()
-            for p, part in enumerate(PARTS):
+            for p, part in enumerate(parts):
                 use = np.isfinite(y) & part
-                if use.sum() < 0.8 * part.sum():
+                if use.sum() < 0.8 * part.sum() or use.sum() < 3 * len(mine):
                     continue
                 c, z = fit(y, lit, use)
                 whole = max(c[c > 0].sum(), 1e-9)
-                found += [(i, k, v / whole, s, p) for k, v, s in zip(mine, c, z)]
-                old = lit[c > MIN_SHARE * whole]
-                if len(old) and len(other):
-                    chance[p].append(added(y, old, use, other).max())
+                there = (c > MIN_SHARE * whole) & (z > 2.0)
+                if not there.any():
+                    continue
+                # a real code and an impossible one are asked the same: what it adds to the others that are there
+                for n in np.flatnonzero(c > MIN_SHARE * whole):
+                    rest = there.copy()
+                    rest[n] = False
+                    found.append((i, mine[n], added(y, lit[rest], use, lit[n:n + 1])[0], p))
+                if len(other):
+                    chance[p].append(added(y, lit[there], use, other).max())
     if len(chance[0]) < MIN_FRAMES:
         return out, {"status": "skipped", "why": "too few frames"}
     # one bar for all: more parts give chance more tries, and the few squares of one are easier to match by it
     top = float(max(max(v) for v in chance if v))
-    need = [max(MIN_Z if p == 0 else MIN_Z_PART, top + MARGIN_Z) for p in range(len(PARTS))]
-    for i, k, share, z, p in found:
-        if z >= need[p] and share >= MIN_SHARE and (out[i] is None or start[k] > start[out[i]]):
+    need = max(MIN_Z, top + MARGIN_Z)
+    for i, k, z, p in found:
+        if z >= need and (out[i] is None or start[k] > start[out[i]]):
             out[i] = int(k)
     ages = np.array([frame_ms[i] - start[k] for i, k in enumerate(out) if k is not None])
-    return out, {"status": "ok", "frames": len(seen), "found": int(len(ages)), "z_needed": round(need[0], 1), "z_by_chance_max": round(top, 1),
+    return out, {"status": "ok", "frames": len(seen), "found": int(len(ages)), "z_needed": round(need, 1), "z_by_chance_max": round(top, 1),
                  "appears_after_ms": round(float(np.percentile(ages, 2)), 1) if len(ages) >= MIN_FRAMES else None,
                  "age_ms": [int(v) for v in np.percentile(ages, [0, 50, 100])] if len(ages) else None}
