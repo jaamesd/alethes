@@ -144,4 +144,9 @@ const hex = (rows) => rows.join("").padEnd(Math.ceil(rows.join("").length / 4) *
 const map_ = { across: 6, down: 5, bits: hex(["011111", "010011", "011011", "011111", "011111"]) }, letters = (m) => page({}).grounds(m).map((v) => v[0]).join("");
 check(letters(map_) === "olllll" + "oluull" + "ollull" + "olllll" + "olllll", "unlit places that reach the edge are outside the beam, those inside are not");
 check(letters({ ...map_, missing: hex(["000000", "001000", "000000", "000000", "000000"]) }) === "olllll" + "olmull" + "ollull" + "olllll" + "olllll", "only what the examiner calls missing is red");
+const redrawn = new Function(`const all = [], data = {}, video = { paused: true }, video2 = { requestVideoFrameCallback() {} }, rearOff = () => {}; let shown2 = null;
+const drawEdits = () => all.push("edits"), drawProof = () => all.push("proof"), drawPairs = () => all.push("pairs");
+${cut("function presented2(", "\n")}
+presented2(0, { mediaTime: 1 }); return all;`)();
+check(["edits", "proof", "pairs"].every((v) => redrawn.includes(v)), "in a pause the rear picture comes after the front one, and every map is drawn again then");
 console.log("PAGE", bad ? `${bad} FAILED` : "OK"); process.exit(bad ? 1 : 0);

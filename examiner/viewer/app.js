@@ -816,7 +816,7 @@ function rearOff() {
   const off = rearGone();
   $("second").classList.toggle("off", off); $("second").querySelector(".tag").textContent = `${data?.rig ? "Right" : "Back"}${off ? ", no picture" : ""}`;
 }
-function presented2(_, meta) { shown2 = meta.mediaTime; rearOff(); if (video.paused) { drawEdits(); drawProof(); if (data?.rig) drawScene(now()); } video2.requestVideoFrameCallback(presented2); }
+function presented2(_, meta) { shown2 = meta.mediaTime; rearOff(); if (video.paused) { drawEdits(); drawProof(); drawPairs(); if (data?.rig) drawScene(now()); } video2.requestVideoFrameCallback(presented2); }
 const frameBack = () => (shown2 == null ? frame : Math.max(0, Math.min(data.frames.t.length - 1, Math.floor(shown2 * data.frames.fps + 0.5))));
 // The rear video keeps step by running a little faster or slower. It jumps only to what has already arrived: a jump past that never catches up on a slow link.
 function follow() {
