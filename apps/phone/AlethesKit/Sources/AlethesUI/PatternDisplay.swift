@@ -168,10 +168,10 @@ public final class PatternDisplay {
     }
 
     // Has a recording's slots painted from here on: `due` is asked at every refresh, off the main thread, and `drawn`
-    // told after each new slot. False where that cannot be done and each slot has to be handed to `show`.
-    public func begin(drawQR: Bool, colour: Bool, due: @escaping @Sendable (Double) -> FastDrawing?, drawn: @escaping @Sendable (FastDrawing, Double) -> Void) -> Bool {
+    // told after each new slot; `frameStart` says how long after a refresh the front camera's frames start, if they keep to it. False where that cannot be done and each slot has to be handed to `show`.
+    public func begin(drawQR: Bool, colour: Bool, due: @escaping @Sendable (Double) -> FastDrawing?, frameStart: @escaping @Sendable () -> Double?, drawn: @escaping @Sendable (FastDrawing, Double) -> Void) -> Bool {
         guard let painter else { return false }
-        painter.start(upper: upperRGB, lower: rgb, modules: layerModules, colour: colour, codes: drawQR, due: due, drawn: drawn)
+        painter.start(upper: upperRGB, lower: rgb, modules: layerModules, colour: colour, codes: drawQR, due: due, frameStart: frameStart, drawn: drawn)
         painting = true
         return true
     }

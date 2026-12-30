@@ -12,6 +12,10 @@ import QuartzCore
 // The glass is lit from the picture's memory as the scan comes to it, a refresh after the picture was due. So a picture
 // is handed over with what is already up, and the new pattern is written into it just ahead of the scan: 20 ms later
 // than it could be handed over. Only the processor may do that; iOS drops a picture the GPU touches after it was due.
+//
+// The scan takes a whole refresh from top to bottom, so in a mirror a new code need not be ready when it begins. Its lower
+// lines are written, and the pattern chosen, just ahead of the scan where that is when a camera frame starts; the lines
+// above still show the code before and follow at the next refresh. The examiner finds a code from six of its lines.
 final class PatternPainter: NSObject, @unchecked Sendable {
     let layer = CAMetalLayer()
     // asked at every refresh, as late as still makes it: a new slot, if one starts then
@@ -22,9 +26,14 @@ final class PatternPainter: NSObject, @unchecked Sendable {
     // Painting starts this long before the deadline. Handed over 2 ms ahead a frame still made every refresh, and at
     // 1 ms none did; asking and painting take 1 ms, now and then 2.6.
     private static let ahead = 0.005
-    // Writing into a picture that is handed over starts this long before its scan. It takes 1.2 ms from top to bottom.
-    // On an iPhone 16 the upper half was all there with 1.7 ms to go and not with less than none.
-    private static let lead = 0.0027
+    // Writing into a picture that is handed over is due to start this long before its first line is lit, and starts up to
+    // 1 ms late. On an iPhone 16 all of it was seen even when it started as that line was lit, and not 2 ms after.
+    private static let lead = 0.0017
+    // The new code's first line is lit this long before the camera's frame starts, and the frame still gathers light from
+    // the six lines below it: of 1000 frames of a mirror the newest code was found in 96 % with a fifth of its light there.
+    private static let settle = 0.001
+    // Where a new code may begin: above, few squares tell codes apart; below, too few are left.
+    static let firstLines = 9...15
 
     private struct Look {
         var size = CGSize.zero, scale: CGFloat = 1, insets = MirrorLayout.Insets()
@@ -46,8 +55,11 @@ final class PatternPainter: NSObject, @unchecked Sendable {
     // held while any of these is touched: the pattern is written by another thread than hands the pictures over
     private let painting = NSLock()
     private let writer = DispatchQueue(label: "alethes.pattern.write", qos: .userInteractive)
-    // the picture handed over last, and which run it belongs to
-    private var newest: IOSurface?, run = 0
+    // pictures handed over that the scan has not come to yet, and which run they belong to
+    private var waiting: [(picture: IOSurface, scan: Double, drawn: MTLCommandBuffer)] = [], run = 0
+    private var scanned = 0.0
+    // seconds from a scan's start to the start of the camera's next frame, where a camera keeps in step with the screen
+    private var frameStart: (@Sendable () -> Double?)?
     private var texts: [String?] = [nil, nil]
     private var textures: [MTLTexture?] = [nil, nil]
     private var squares: [QRCode.Symbol?] = [nil, nil]
@@ -118,7 +130,7 @@ final class PatternPainter: NSObject, @unchecked Sendable {
 
     // Goes on from the colours the layers underneath show.
     @MainActor
-    func start(upper: [UInt8], lower: [UInt8], modules: Int, colour: Bool, codes: Bool, due: @escaping @Sendable (Double) -> FastDrawing?, drawn: @escaping @Sendable (FastDrawing, Double) -> Void) {
+    func start(upper: [UInt8], lower: [UInt8], modules: Int, colour: Bool, codes: Bool, due: @escaping @Sendable (Double) -> FastDrawing?, frameStart: @escaping @Sendable () -> Double?, drawn: @escaping @Sendable (FastDrawing, Double) -> Void) {
         stop()
         lock.withLock { (look.modules, look.colour, look.codes, look.made, look.qr) = (modules, colour, codes, 0, true) }
         painting.withLock {
@@ -126,7 +138,9 @@ final class PatternPainter: NSObject, @unchecked Sendable {
             texts = [nil, nil]
             textures = [nil, nil]
             squares = [nil, nil]
-            newest = nil
+            waiting = []
+            scanned = 0
+            self.frameStart = frameStart
             fades = [Fade(from: Self.vector(upper)), Fade(from: Self.vector(lower))]
             (self.due, self.drawn) = (due, drawn)
         }
@@ -196,8 +210,18 @@ final class PatternPainter: NSObject, @unchecked Sendable {
         }
     }
 
-    // The same by hand, row by row in the order the glass is lit.
-    private func write(_ f: IOSurface, at t: Double) {
+    // The first row of a new pattern, and when the scan, which takes `sweep`, comes to it. The top without codes or a camera in step.
+    static func firstRow(_ l: MirrorLayout, height: Double, sweep: Double, frameStart: Double?) -> (row: Int, after: Double) {
+        guard let start = frameStart, let code = l.frames.first, height > 0 else { return (0, 0) }
+        func line(_ m: Int) -> Double { code.minY + code.height * Double(m) / Double(l.modules) }
+        let at = { (m: Int) in line(m) / height * sweep }
+        // a frame that starts before it could see any is served by the pattern one refresh older, which is best the latest
+        let m = firstLines.last { at($0) <= start - settle } ?? firstLines.last!
+        return (Int((line(m) * l.scale).rounded()), at(m))
+    }
+
+    // The same by hand, row by row in the order the glass is lit, from `first` down.
+    func write(_ f: IOSurface, at t: Double, from first: Int = 0) {
         let now = lock.withLock { look }, l = MirrorLayout(size: now.size, scale: now.scale, modules: modules, insets: now.insets)
         func pixel(_ c: SIMD3<Float>) -> UInt32 {
             let q = (c * 255).rounded(.toNearestOrAwayFromZero)
@@ -220,7 +244,7 @@ final class PatternPainter: NSObject, @unchecked Sendable {
         defer { f.unlock(options: [], seed: nil) }
         var row = [UInt32](repeating: 0, count: w)
         for (k, b) in bands.enumerated() {
-            let from = min(h, max(0, b.from)), to = k + 1 < bands.count ? min(h, bands[k + 1].from) : h
+            let from = min(h, max(first, b.from)), to = k + 1 < bands.count ? min(h, bands[k + 1].from) : h
             guard from < to else { continue }
             row.withUnsafeMutableBufferPointer { r in
                 r.update(repeating: halves[b.half])
@@ -339,30 +363,42 @@ extension PatternPainter: CAMetalDisplayLinkDelegate {
     // iOS takes the picture when this returns, so the wait for its scan is another thread's.
     private func handOver(_ u: CAMetalDisplayLink.Update, _ f: IOSurface) {
         guard !Thread.current.isCancelled, let cmd = queue.makeCommandBuffer() else { return }
-        let scan = u.targetPresentationTimestamp, t = scan - Self.lead
+        let scan = u.targetPresentationTimestamp
         nonisolated(unsafe) let picture = f
-        let mine = painting.withLock {
-            draw(cmd, into: u.drawable.texture, at: t)
-            newest = f
-            return run
+        let (mine, first) = painting.withLock {
+            let gap = scan - scanned, sweep = gap > 0.007 && gap < 0.018 ? gap : u.targetPresentationTimestamp - u.targetTimestamp
+            scanned = scan
+            let now = lock.withLock { look }
+            let l = MirrorLayout(size: now.size, scale: now.scale, modules: now.qr && now.codes ? now.modules : 0, insets: now.insets)
+            draw(cmd, into: u.drawable.texture, at: scan - Self.lead)
+            waiting.append((f, scan, cmd))
+            return (run, Self.firstRow(l, height: now.size.height, sweep: sweep, frameStart: frameStart?()))
         }
         cmd.present(u.drawable)
         cmd.commit()
+        let lit = scan + first.after, t = lit - Self.lead
         writer.async { [self] in
             let wait = t - CACurrentMediaTime()
             if wait > 0 { Thread.sleep(forTimeInterval: wait) }
             let began = CACurrentMediaTime()
             let slot: FastDrawing? = painting.withLock {
                 // too late for this scan: the picture stays as it was handed over, and the slot waits for the next
-                guard run == mine, began < scan - 0.0008 else { return nil }
+                guard run == mine, began < lit else { return nil }
                 let slot = step(t)
-                write(picture, at: t)
+                write(picture, at: t, from: first.row)
                 return slot
             }
             let took = (CACurrentMediaTime() - began) * 1000
             if let slot { drawn?(slot, took) }
-            // the next one was handed over with what was up before this
-            painting.withLock { if run == mine, let next = newest, next !== picture { write(next, at: t) } }
+            // the next ones were handed over with what was up before this; the GPU may still be at the last of them
+            let later = painting.withLock {
+                waiting.removeAll { $0.scan <= scan || $0.picture === picture }
+                return run == mine ? waiting : []
+            }
+            for w in later {
+                w.drawn.waitUntilCompleted()
+                painting.withLock { if run == mine { write(w.picture, at: t) } }
+            }
         }
     }
 }
