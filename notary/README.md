@@ -3,7 +3,7 @@
 Rust reference implementation of [the protocol](../docs/PROTOCOL.md): a notary server, a reference recorder with
 scripted attacks, and an offline verifier.
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="../docs/img/notary-window-dark.svg"><img src="../docs/img/notary-window.svg" alt="A pattern made from the random value in tick 32 is shown and filmed on a cup. A hash made from the film reaches the notary 48 ms after that tick, so the pattern was filmed within those 48 ms." width="880"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="../docs/img/notary-window-dark.svg"><img src="../docs/img/notary-window.svg" alt="The random value in tick 32 goes into a pattern, which is shown and filmed on a cup. A hash made from the film reaches the notary 48 ms after that tick, so the pattern was filmed within those 48 ms." width="880"></picture>
 
 A notary does two things. It publishes a chain of signed **ticks** with fresh random values, which recorders turn into
 patterns. And it signs a **receipt** with the time for every hash a recorder sends.

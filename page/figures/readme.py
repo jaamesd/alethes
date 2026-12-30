@@ -93,7 +93,7 @@ def notary_window():
     x0, per, base = 80, 15, 252; X = lambda ms: x0 + per * ms; x1 = X(RECEIPT_MS); mid = (x0 + x1) / 2; top = 82
     o = t(24, 34, "When could this have been filmed?", 23, bold=True) + t(856, 33, f"one notary\u2019s clock, a tick every {TICK_MS} ms", tone="soft", anchor="end")
     o += stroke(f"M{x0} {base}V{top}H{mid - 66}M{mid + 66} {top}H{x1}V{base}", "accent") + t(mid, top + 10, f"{RECEIPT_MS} ms", 30, "accent", True, "middle")
-    o += t(x0 + 20, 128, f"After tick {PATTERN_TICK}", 18, bold=True) + lines(x0 + 20, 156, ("The pattern is made from", "its random value, which", "nobody knew before."))
+    o += t(x0 + 20, 128, f"After tick {PATTERN_TICK}", 18, bold=True) + lines(x0 + 20, 156, ("Its random value, which", "nobody knew before, goes", "into the pattern."))
     o += t(x1 - 20, 128, "Before the receipt", 18, bold=True, anchor="end") + lines(x1 - 20, 156, (f"Hash {b(HASH)}, made from", "the film, had reached", "the notary by then."), "end")
     # the same pattern, shown and then filmed on a cup
     px, py, c = 338, 134, 10; o += grid(px, py, c) + stroke(f"M{px + 76} 159h28m-8-7 8 7-8 7")
@@ -104,7 +104,7 @@ def notary_window():
     o += stroke(f"M24 {base}H856" + "".join(f"M{X(ms)} {base}v{12 if ms % 10 == 0 else 7}" for ms in range(0, 52, TICK_MS)), "soft", 1.5) + stroke(f"M{x0} {base + 12}V{base}H{x1}v12", "accent", 3)
     o += "".join(t(X(ms), base + 32, str(ms), 15, "soft", anchor="middle") for ms in (10, 20, 30, 40)) + t(x0, base + 32, "0 ms", 15, "accent", True, "middle") + t(x1, base + 32, f"{RECEIPT_MS} ms", 15, "accent", True, "middle")
     o += t(mid, base + 68, f"Whoever wants to fake it has only these {RECEIPT_MS} ms to put this pattern into a film.", anchor="middle")
-    return base + 88, o, "When could this have been filmed?", f"The pattern is made from the random value in tick {PATTERN_TICK}, at zero, so the film is later. Hash {HASH}, made from the film, reached the notary at {RECEIPT_MS} ms, so the film is earlier. In between, the same pattern is shown and filmed on a cup."
+    return base + 88, o, "When could this have been filmed?", f"The random value in tick {PATTERN_TICK}, at zero, goes into the pattern, so the film is later. Hash {HASH}, made from the film, reached the notary at {RECEIPT_MS} ms, so the film is earlier. In between, the same pattern is shown and filmed on a cup."
 
 def message(y, fields, back=False):
     """a message is an arrow, and what is written in it is all it carries"""
@@ -121,7 +121,7 @@ def notary_message():
     o += stroke(f"M24 {r}H{m - 14}M{m + 14} {r}H856", "rule", 1.5) + t(24, r + 34, "Public", 23, bold=True)
     o += t(m - 130, r + 48, NEIGHBORS[0], 20, "soft", anchor="middle") + t(m, r + 48, RECEIPT, 20, "accent", True, "middle") + t(m + 130, r + 48, NEIGHBORS[1], 20, "soft", anchor="middle")
     o += lines(24, r + 60, ("hashes of receipts,", "and the ticks")) + lines(664, r + 30, (f"Without the salt, nobody", f"can tell that {b(RECEIPT)}", f"stands for {b(HASH)}."))
-    return r + 90, o, "What crosses the network", f"The recorder signs and sends a number and a hash, {HASH}, and keeps the film. The notary signs a receipt with the hash, the time, a random salt and the newest tick, 41. Of all this, only the hash of that receipt, {RECEIPT}, becomes public."
+    return r + 90, o, "What crosses the network", f"The recorder signs and sends a number and a hash, {HASH}, and keeps the film. The notary signs a receipt with the hash, the time, a random salt and the newest tick, 41. Of all this, only the hash of that receipt, {RECEIPT}, becomes public, beside the ticks."
 
 def notary_check():
     lw = 382; ys = (150, 200, 256); foot = 270; o = ""
@@ -132,8 +132,8 @@ def notary_check():
         for p, n in ((a, NEIGHBORS[0]), (c, NEIGHBORS[1])):
             o += (f'<circle cx="{p}" cy="{ys[0]}" r="5" fill="{{soft}}"/>' + t(p, 134, n, 20, "soft", anchor="middle")) if own else (f'<rect x="{p - 6}" y="{ys[0] - 6}" width="12" height="12" fill="{{soft}}"/>' + t(p, 134, n, 20, "soft", anchor="middle"))
         return o + f'<rect x="{x}" y="{foot}" width="{lw}" height="56" fill="{{tint}}"/>'
-    L, R = 24, 474; o += t(L, 34, f"The notary signs a tick every {TICK_MS} ms", 22, bold=True) + t(R, 34, "Anyone checks the file offline", 22, bold=True)
-    o += lines(L, 64, ("It hashes all receipts since the last tick,", "two at a time, down to one hash.")) + lines(R, 64, (f"The film has to give the {b(HASH)} on the receipt, and", "the receipt has to lead to the same last hash."))
+    L, R = 24, 474; o += t(L, 34, f"A signed tick every {TICK_MS} ms", 22, bold=True) + t(R, 34, "Anyone can check it offline", 22, bold=True)
+    o += lines(L, 64, ("While somebody records, the notary hashes the", "receipts since the last tick down to one hash.")) + lines(R, 64, (f"The film, with the hash before, has to give {b(HASH)},", "and its receipt has to lead to the same last hash."))
     o += tree(L, True) + tree(R, False)
     o += t(L + 18, foot + 34, f"Tick {HELD}, signed", 18, bold=True) + t(L + lw - 18, foot + 36, ROOT, 24, "accent", True, "end") + t(440, foot + 38, "=", 30, "accent", True, "middle") + t(R + 18, foot + 36, ROOT, 24, "accent", True) + t(R + lw - 18, foot + 34, "worked out again", 18, bold=True, anchor="end")
     o += lines(L, foot + 84, (f"The tick also holds the hash of tick {HELD - 1}, other", "notaries\u2019 ticks, public random values and its own.")) + lines(R, foot + 84, ("Receipt, tick and the two gray hashes are in the", "file. The notary\u2019s public key proves its signatures."))
