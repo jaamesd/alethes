@@ -26,9 +26,9 @@ final class PatternPainter: NSObject, @unchecked Sendable {
     // Painting starts this long before the deadline. Handed over 2 ms ahead a frame still made every refresh, and at
     // 1 ms none did; asking and painting take 1 ms, now and then 2.6.
     private static let ahead = 0.005
-    // Writing into a picture that is handed over starts this long before its scan. It takes 1.2 ms from top to bottom.
-    // On an iPhone 16 the upper half was all there with 1.7 ms to go and not with less than none.
-    private static let lead = 0.0027
+    // Writing into a picture that is handed over is due to start this long before its first line is lit, and starts up to
+    // 1 ms late. On an iPhone 16 all of it was seen even when it started as that line was lit, and not 2 ms after.
+    private static let lead = 0.0017
     // The new code's first line is lit this long before the camera's frame starts, and the frame still gathers light from
     // the six lines below it: of 1000 frames of a mirror the newest code was found in 96 % with a fifth of its light there.
     private static let settle = 0.001
@@ -383,7 +383,7 @@ extension PatternPainter: CAMetalDisplayLinkDelegate {
             let began = CACurrentMediaTime()
             let slot: FastDrawing? = painting.withLock {
                 // too late for this scan: the picture stays as it was handed over, and the slot waits for the next
-                guard run == mine, began < lit - 0.0008 else { return nil }
+                guard run == mine, began < lit else { return nil }
                 let slot = step(t)
                 write(picture, at: t, from: first.row)
                 return slot
