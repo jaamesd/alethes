@@ -39,7 +39,7 @@
 <figure class="wide" id="whole"><!--WHOLE-->
 <figcaption><b>Figure 2.</b> The whole loop. Filled blocks are hashes, outlined ones are signatures.</figcaption></figure>
 
-<p>Light a scene with distributed randomness, film it, and get each frame time-notarized. This creates a verifiable time window in which the frame was made. A short window could make convincing fakes infeasible without impairing real recordings.</p>
+<p>What if we light a scene with distributed randomness, film it, and get each frame time-notarized? This creates a verifiable time window in which the frame was made. Real recordings could easily fit in a short window. A deepfake made that fast should be impaired enough for us to detect it offline, even if the attacker has far more resources than we do.</p>
 
 <p>The pattern comes from a hash of public random values, and can be a QR code, colored light or a grid of dots. Some of the values come from servers called notaries, which publish new ones many times a second, and others come less often from independent sources such as drand, the NIST beacon and blockchains. Nobody can know the pattern before all its values are out, so any frame that contains it was finished after that. Colored light and dots fall on the scene itself, so the rest of the frame can be checked against them.</p>
 

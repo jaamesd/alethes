@@ -1,9 +1,13 @@
 # Alethes
 
-Alethes makes deepfakes harder by showing that each frame of a video was made within a fraction of a second. While
-filming, the scene is lit with a pattern made from random values that were published a moment earlier, and servers
-called notaries sign a hash of each frame as soon as it's filmed. A fake frame has to be finished between those two
-moments, with the right light in it. The notaries never get the video, only hashes of it.
+What if we light a scene with distributed randomness, film it, and get each frame time-notarized? This creates a
+verifiable time window in which the frame was made. Real recordings could easily fit in a short window. A deepfake
+made that fast should be impaired enough for us to detect it offline, even if the attacker has far more resources than
+we do.
+
+Alethes does this with a pattern made from random values that were published a moment earlier, and servers called
+notaries sign a hash of each frame as soon as it's filmed. A fake frame has to be finished between those two moments,
+with the right light in it. The notaries never get the video, only hashes of it.
 
 The concept is explained at [jaamesd.github.io/alethes](https://jaamesd.github.io/alethes/).
 
