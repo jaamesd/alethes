@@ -281,7 +281,7 @@ with a fixed 2 cm it threw the whole shirt away.
 
 ## Limits
 
-- **Only what was filmed.** The back of the head stays empty. A recording that only ever saw the face from the front has
+- **Only what was filmed.** The back of the head is a guess, in the colours beside it. A recording that only ever saw the face from the front has
   streaks and gaps on the cheeks and hair from about 45 degrees on.
   With a person in the scene the viewer turns only 20 degrees past where the phone, or its place in the glass, saw them from
   (`reach` in `viewer/scene.js`), and from about 11 degrees below to 34 above.

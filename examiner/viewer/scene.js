@@ -243,7 +243,7 @@ function unpack(bin, s) {
     }
     at += p.size;
   }
-  const g = { rooms, heads, n, tall, deep, where, size, turn, paint, shapes, xyz, follow, grip, facing, lamps };
+  const g = { rooms, heads, crown: heads - (s.body ? s.person.back ?? 0 : 0), n, tall, deep, where, size, turn, paint, shapes, xyz, follow, grip, facing, lamps };
   if (net) carried(g, s, new Int16Array(bin.slice(at + at % 2)));
   return g;
 }
@@ -308,12 +308,12 @@ function tidy(g, s) {
 function strays(g) {
   const CELL = 0.05, cells = new Map(), light = (i) => (g.paint[4 * i] + g.paint[4 * i + 1] + g.paint[4 * i + 2]) / 3, warm = (i) => g.paint[4 * i] - g.paint[4 * i + 2];
   const at = (i, k) => Math.floor(g.xyz[3 * i + k] / CELL) + 512, key = (x, y, z) => (x * 1024 + y) * 1024 + z;
-  for (let i = g.rooms; i < g.heads; i++) {
+  for (let i = g.rooms; i < g.crown; i++) {
     if (g.size[4 * i + 3] < 0.1) continue;
     const c = key(at(i, 0), at(i, 1), at(i, 2)); let list = cells.get(c); if (!list) cells.set(c, list = []); if (list.length < 40) list.push(i);
   }
   let found = 0;
-  for (let i = g.rooms; i < g.heads; i++) {
+  for (let i = g.rooms; i < g.crown; i++) {
     const [x, y, z] = g.xyz.subarray(3 * i, 3 * i + 3);
     if (y > -0.35 && Math.abs(x) < 0.36 && z < 0.2) continue; // the face itself: eyes, teeth and glasses glint
     const round = [], a = at(i, 0), b = at(i, 1), c = at(i, 2);
@@ -527,7 +527,7 @@ export async function openScene(canvas, base, told, signal) {
   gl.enableVertexAttribArray(corner); gl.vertexAttribPointer(corner, 2, gl.FLOAT, false, 0, 0);
   gl.vertexAttribDivisor(id, 1);
   gl.disable(gl.DEPTH_TEST); gl.depthMask(false); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-  gl.uniform1i(u("rooms"), g.rooms); gl.uniform1i(u("heads"), g.heads); gl.uniform1i(u("backs"), g.n - (s.body?.back ?? 0)); gl.uniform1i(u("crown"), g.heads - (s.body ? s.person.back ?? 0 : 0));
+  gl.uniform1i(u("rooms"), g.rooms); gl.uniform1i(u("heads"), g.heads); gl.uniform1i(u("backs"), g.n - (s.body?.back ?? 0)); gl.uniform1i(u("crown"), g.crown);
   const loc = Object.fromEntries(["qc", "qh", "qt", "cc", "th", "tt", "coef", "gain", "lift", "lens", "film", "px", "there", "metre", "qg", "tg", "arm", "shone", "lamp", "wall", "rows", "between", "aside", "held"].map((k) => [k, u(k)]));
   const on = Object.fromEntries(["qc", "qp", "lens", "cc", "cp", "middle", "film", "reach", "z", "face", "near", "mirror", "there", "top", "bottom", "codes", "coded", "led", "glow", "rim"].map((k) => [k, gl.getUniformLocation(body, k)]));
   const coded = squares(gl, s.phone, made);

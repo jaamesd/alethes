@@ -80,6 +80,8 @@ def choose(w, old, new):
     pa, pb = split(a, ab)[1], split(b, bb)[1]
     t = np.array(a["t"])
     seen = np.flatnonzero(np.array(b["person_seen"]) > 0.5)
+    if not len(seen):
+        return np.zeros(a["person"]["count"], bool), np.ones(b["person"]["count"], bool)
     share = []
     for j in seen[np.linspace(0, len(seen) - 1, 9).astype(int)]:
         i = int(np.abs(T - t[j]).argmin())
@@ -374,12 +376,24 @@ def five(old, new):
 
 
 def at_rest(B, old, new, head):
-    """The solid pieces of the old head where the new skeleton has them at rest, in the middle of five moments, and their colours"""
+    """The solid pieces of the old head where the new skeleton has them at rest, in the middle of five moments, their colours, and how far each goes with the trunk"""
     pa, when = split(*old)[1][head], five(old, new)
     pa = pa[pa[:, 9] > 90]
     if len(pa) < 100 or not when:
-        return np.zeros((0, 3)), np.zeros((0, 3))
-    return np.median([B.back(posed(pa, old[0], j) * new[0]["unit_m"], i)[0] for j, i in when], 0), pa[:, 14:17].astype(float)
+        return np.zeros((0, 3)), np.zeros((0, 3)), np.zeros(0)
+    return np.median([B.back(posed(pa, old[0], j) * new[0]["unit_m"], i)[0] for j, i in when], 0), pa[:, 14:17].astype(float), pa[:, 17] / 255
+
+
+def donors(B, x, whose, rest, trunk):
+    """Which piece of the head each of these places goes with: on the skull always one that turns with the head, though filmed skin of the neck be nearer"""
+    from lay import HEAD as OF_HEAD
+    from scipy.spatial import cKDTree
+
+    skull, free = B.share(B.tree, x)[0][:, [q.startswith(OF_HEAD) and not q.startswith("neck") for q in B.names]].sum(1) > 0.5, np.flatnonzero(trunk < 0.2)
+    out = whose.copy()
+    if len(free) and skull.any():
+        out[skull] = free[cKDTree(rest[free]).query(x[skull], workers=-1)[1]]
+    return out
 
 
 def on_head(B, old, new, head, rows, p, whose):
@@ -425,7 +439,8 @@ def healed(B, rows, p, unit, phone=None, head=None, reach=0.07, step=0.004, bare
     J = np.flatnonzero((rows[:, 9] > 90) & (bits > 0))
     if len(J) < 200:
         return rows[:0], J[:0]
-    if head is not None and len(head[0]):  # the head fitted by itself, which is there whenever the person is
+    head = head if head is not None and len(head[0]) else None
+    if head is not None:  # the head fitted by itself, which is there whenever the person is
         J = np.r_[J, len(x) + np.arange(len(head[0]))]
         x, tone, bits = np.r_[x, head[0]], np.r_[tone, head[1]], np.r_[bits, np.full(len(head[0]), 255, np.uint8)]
     tri, bary, n = sample(B, step)
@@ -509,7 +524,7 @@ if __name__ == "__main__":
         with open(f"{w}/{f}/scene.json") as j, open(f"{w}/{f}/scene.bin", "rb") as b:
             two.append((json.load(j), b.read()))
     head, body = choose(w, *two)
-    s, data = join(*two, head, body, room, backing(w, *two, head, body))
+    s, data = join(*two, head, body, room, backing(w, *two, head, body) if head.any() else None)
     if room == "fit" and s["body"]["size"] == 20 and os.path.exists(w + "/views/body.npz"):
         from skin import Body
 
@@ -525,16 +540,18 @@ if __name__ == "__main__":
         rows = boxed(rows, s["body"], low, high)
         s["body"] |= dict(low=low.tolist(), high=high.tolist())
         held = np.array(s["nodes"]["hold"])[np.abs(np.load(w + "/times.npz")["t"][:, None] - np.array(s["nodes"]["times"])).argmin(1)]
-        more, whose = healed(B, rows[:n], s["body"], s["unit_m"], (np.load(w + "/poses.npz"), held), at_rest(B, *two, head) if head.any() else None)
+        more, whose = healed(B, rows[:n], s["body"], s["unit_m"], (np.load(w + "/poses.npz"), held), solid := at_rest(B, *two, head))
         paths, front = data[b + b % 2 :], data[:a]
         # what lay under the old head to close it goes with it too
-        rest, under = at_rest(B, *two, head)[0], rows[n:]
+        rest, under = solid[0], rows[n:]
         if len(rest) and len(under):
             from scipy.spatial import cKDTree
 
             near = cKDTree(rest).query(places(under, s["body"]) * s["unit_m"])[1]
             rows, more, whose = rows[:n], np.r_[under, more], np.r_[near, whose]
             s["body"] |= dict(count=n, back=0)
+        if len(rest) and len(more):
+            whose = donors(B, places(more, s["body"]) * s["unit_m"], whose, rest, solid[2])
         hair = whose >= 0
         if hair.any():
             p, first = s["person"], s["room"]["count"] * s["room"]["size"]

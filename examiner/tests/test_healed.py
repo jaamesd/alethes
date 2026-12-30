@@ -6,7 +6,7 @@ import numpy as np
 
 from scene.bodyfit import inside, visible
 from scene.hands import clear
-from scene.join import boxed, healed, in_phone, of_face, on_head, places, posed
+from scene.join import boxed, donors, healed, in_phone, of_face, on_head, places, posed
 from scene.skin import Body
 
 rng = np.random.default_rng(0)
@@ -182,4 +182,7 @@ free = one[:, 17] == 0
 still = dict(old, coef=[[0.0] * shapes] * 20), dict(solid, coef=[[0.0] * shapes] * 20)
 apart_ = [np.linalg.norm(posed(rows_, still[0], j) - posed(one, still[1], j), axis=1)[free] for j in (4, 15)]
 check("and turns with the head where the skeleton does not", np.abs(apart_[0] - apart_[1]).max() < 1e-3)
+skull = np.array([[0, 0.42, -0.08], [0, 0.22, -0.05]])  # the back of the skull, and the neck
+close = np.array([[0, 0.40, -0.08], [0, 0.42, 0.08], [0, 0.22, 0.05]])
+check("the skull goes with what turns with the head, though skin that goes with the trunk is nearer", donors(B, skull, np.array([-1, 2]), close, np.array([1.0, 0, 1])).tolist() == [1, 2])
 assert not bad
