@@ -215,11 +215,12 @@ impl Writer {
             }
             LogMsg::Sync(end, done) => {
                 self.flush()?;
-                sync(self.log.get_ref(), self.full_sync)?;
-                // a tick that is out must not outlive the numbers under it: they could be given away again
+                // The numbers first: without its leaf one is left out at the next start, but under a
+                // tick that is there a missing one could be given away again.
                 if std::mem::take(&mut self.unsynced) {
                     sync(self.journal.get_ref(), self.full_sync)?;
                 }
+                sync(self.log.get_ref(), self.full_sync)?;
                 use std::os::unix::fs::FileExt;
                 self.safe.write_all_at(&end.to_be_bytes(), 0)?;
                 let _ = done.send(());

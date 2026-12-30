@@ -229,9 +229,9 @@ impl Shared {
         }
         // the first one says when the block was there, a later one only that it still was
         match g.receipts.get(&entry) {
-            Some(first) if *first == r => {}
+            Some(first) if first.id() == r.id() => {}
             // the second one can come again too, after another reconnect
-            Some(_) if g.repeated.contains(&r) => {}
+            Some(_) if g.repeated.iter().any(|x| x.id() == r.id()) => {}
             Some(_) => g.repeated.push(r),
             None => {
                 g.receipts.insert(entry, r);

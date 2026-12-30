@@ -8,9 +8,15 @@ public extension Verifier {
     // Meaningful only for a bundle that verifies.
     static func momentWindows(_ m: Manifest, camera: Camera = .primary) -> [Int64] {
         let ticks = Dictionary(m.blocks.filter { $0.block.isKind(.tick) }.map { ($0.id, $0.block) }, uniquingKeysWith: { $1 })
-        var receipts = [Hash32: [Block]]()
+        // of two receipts from one notary the first says when the hash was there
+        var receipts = [Hash32: [Hash32: Block]]()
         let told = m.told
-        for r in m.blocks.map(\.block) where r.isKind(.receipt) { if let e = r.link(Rel.entry).flatMap({ told[$0] }) { receipts[e, default: []].append(r) } }
+        for r in m.blocks.map(\.block) where r.isKind(.receipt) {
+            if let e = r.link(Rel.entry).flatMap({ told[$0] }) {
+                if let first = receipts[e]?[r.author], first.timeMs <= r.timeMs { continue }
+                receipts[e, default: [:]][r.author] = r
+            }
+        }
         // a slot that links no tick still mixes the seed before it, and so the last tick behind that
         var behind = [Hash32: UInt64]()
         let slots = m.blocks.map(\.block).filter { $0.isKind(.slot) }.sorted { $0.seq < $1.seq }.map { s -> (at: UInt64, ticks: [Hash32: UInt64]) in
@@ -23,7 +29,7 @@ public extension Verifier {
             guard let taken = c.block.tStartMs else { continue }
             while i + 1 < slots.count, slots[i + 1].at <= taken { i += 1 }
             guard i >= 0 else { continue }
-            let w = (receipts[c.id] ?? []).compactMap { r in slots[i].ticks[r.author].map { Int64(r.timeMs) - Int64($0) } }.max()
+            let w = (receipts[c.id] ?? [:]).values.compactMap { r in slots[i].ticks[r.author].map { Int64(r.timeMs) - Int64($0) } }.max()
             if let w { out.append(w) }
         }
         return out

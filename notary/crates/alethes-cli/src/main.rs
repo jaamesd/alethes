@@ -300,7 +300,7 @@ fn print_film(r: &proof::FilmReport, stands: &[(String, online::Stands)]) {
             }
         }
     }
-    if !r.closed {
+    if !r.ended {
         println!("  the recording was never closed: more may have followed");
     } else {
         println!("  how soon after its last picture it was ended, only the whole recording shows");

@@ -150,7 +150,7 @@ never hashed: implementations re-encode canonically and hash that.
 | 2 | `tick` | notary | yes | tick number | notary clock |
 | 3 | `receipt` | notary | yes | `seq` of the linked tick | notary clock at arrival |
 | 4 | `open` | session key | yes | 0 | recorder clock |
-| 5 | `commit` | session key | yes | segment index + 1 | recorder clock, end of capture interval |
+| 5 | `commit` | session key | yes | segment index + 1 | recorder clock when the hash was made |
 | 6 | `close` | session key | yes | previous `seq` + 1 | recorder clock |
 | 7 | `slot` | session key | no | slot index | recorder clock when the pattern went up |
 
@@ -255,7 +255,7 @@ data { version: u8,      // 3; 2 in older recordings
        nonce: b32,
        device: str }
 ```
-`session_id` is the id of the open block. The notary doesn't see any of this.
+`session_id` is the id of the open block, and so the hash in entry 0. That hash is all the notary sees of this.
 
 ### slot
 The recorder's mix: what the pattern for one challenge interval is made from.
@@ -273,7 +273,7 @@ data {}
 ```
 links: prev (the open block at seq 1), session,
        slot × n      slots that began in this segment, possibly none
-       init | video | init2 | video2 | imu | synthetic | depth   with len
+       init | video | init2 | video2 | imu | synthetic | depth | info   with len
 data { t_start_ms: u64 }
 ```
 `t_start_ms` is when the segment's film (or motion) begins; the film ends where the
@@ -659,7 +659,7 @@ An entry is sent as
 
 and with anything else in it is refused. The notary checks the signature and that the number is the next one of this
 key. Number 0 starts a session. For each number it takes one hash: another one is refused with 409, and the same
-entry again gets the same receipt. That is what keeps a recording to one version of itself. The notary doesn't
+entry again gets the same receipt for as long as the notary remembers it. That is what keeps a recording to one version of itself. The notary doesn't
 know which entry is the last.
 
 What a notary keeps. Anyone may send to a notary, so it is built to be useless as a
@@ -745,7 +745,7 @@ be read as an entry (`status` 400).
 | 400, 413, 422 | the entry is malformed or too large | gives up on that entry |
 | 404 | the notary does not know the session, or has dropped it | goes back to `next`, which is 0 |
 | 409 with `next` | the notary has only the entries before `next` | goes back to `next` |
-| 409 without | the key has already begun a session, with another hash as its number 0 | gives up on that entry |
+| 409 without | the key has already begun a session: this is another number 0, or one the notary no longer remembers | gives up on that entry |
 | 500 and above | the notary is in trouble or the address asks too much | keeps the entry and tries again |
 
 Resending. A notary that lost the end of its log, or did not hear from a session for
@@ -759,7 +759,7 @@ recorder does not rely on a receipt meaning the entry never has to be sent again
    anything new is receipted, or `next` lies beyond the refused entry, that is final.
 
 An entry sent again to a notary that had forgotten it gets a second receipt, with a
-later tick and time. Both stay in the bundle, and a verifier goes by the earlier one:
+later tick and time. The first stays in the bundle, and the second where a slot links it. A verifier goes by the earlier one:
 it says when the hash was there, the later only that it still was.
 
 ### Forwarding

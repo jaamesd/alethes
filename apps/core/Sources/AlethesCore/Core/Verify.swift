@@ -184,9 +184,9 @@ public enum Verifier {
         let version = od?.version ?? Proto.oldestSession
         var problems = [Hash32: String]()
         for s in m.blocks { if let why = s.problem(sessionVersion: version) { problems[s.id] = why } }
-        // what a receipt names as its entry leads to the block that was meant, and to no block if none here was told that way
+        // what a receipt names as its entry leads to the block that was meant. A receipt for none of them says nothing here
         let meant = Dictionary(listed.filter(\.block.isSessionKind).map { ($0.block.told(version, id: $0.id), $0.id) }, uniquingKeysWith: { $1 })
-        func entry(of receipt: Block) -> Hash32? { receipt.link(Rel.entry).map { meant[$0] ?? .zero } }
+        func entry(of receipt: Block) -> Hash32? { receipt.link(Rel.entry).flatMap { meant[$0] } }
 
         var a = Acc()
         a.seen = 1

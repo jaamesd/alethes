@@ -174,7 +174,7 @@ fn a_few_signatures_vouch_for_all_of_a_film() {
     let back = Proof::decode(film.proof.unwrap()).unwrap();
     assert_eq!(back, proof);
     let said = check(&film, &back, &r.keys, &HashSet::new(), 2);
-    assert!(said.ok && said.closed, "{said:#?}");
+    assert!(said.ok && said.ended, "{said:#?}");
     assert_eq!((said.parts, said.recorded), (600, 600));
     assert!(said.notaries.iter().all(|n| n.logged == n.signed));
     let [half, worst] = said.within_ms.unwrap();

@@ -10,9 +10,9 @@ patterns. And it signs a **receipt** with the time for every hash a recorder sen
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="../docs/img/notary-message-dark.svg"><img src="../docs/img/notary-message.svg" alt="The recorder signs and sends a number and a hash, and keeps the film. The notary signs a receipt with the hash, the time, a random salt and its newest tick. Only the hash of that receipt becomes public." width="880"></picture>
 
-A number, a hash and a signature are all it's ever sent: no video and nothing about the device. The hash (shortened to four digits in
+A number, a hash, a signature and the key to check it with are all it's ever sent: no video and nothing about the device. The hash (shortened to four digits in
 the drawings) is that of the recorder's own note, which names the film's hash and the note before it. So whoever
-changes one thing changes every hash after it. The signature is made with a key that is new for each recording.
+changes one thing changes every hash after it. The key is new for each recording.
 
 ## Run
 

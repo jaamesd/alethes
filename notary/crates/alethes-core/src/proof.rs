@@ -296,7 +296,7 @@ pub struct FilmReport {
     pub parts: usize,
     pub recorded: usize,
     /// Its recorder ended it here. How soon after the last picture, only the whole recording shows.
-    pub closed: bool,
+    pub ended: bool,
     pub notaries: Vec<Word>,
     /// how closely each part is dated by enough notaries: half of the parts, and the worst
     pub within_ms: Option<[u64; 2]>,
@@ -542,7 +542,7 @@ pub fn check(
         session,
         parts: parts.len(),
         recorded: recorded.len(),
-        closed: proof.chain.last().is_some_and(|b| b.kind == kind::CLOSE),
+        ended: proof.chain.last().is_some_and(|b| b.kind == kind::CLOSE),
         notaries,
         within_ms,
         drawn,
