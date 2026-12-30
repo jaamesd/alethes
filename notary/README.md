@@ -3,7 +3,7 @@
 Rust reference implementation of [the protocol](../docs/PROTOCOL.md): a notary server, a reference recorder with
 scripted attacks, and an offline verifier.
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="../docs/img/notary-overview-dark.svg"><img src="../docs/img/notary-overview.svg" alt="A recorder sends signed blocks to a notary and gets signed receipts back. The notary mixes public random values and other notaries' ticks into its own chain of ticks, and publishes only ticks and salted receipt ids." width="880"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="../docs/img/notary-overview-dark.svg"><img src="../docs/img/notary-overview.svg" alt="The recorder sends a hash, the previous hash and a number, signed. The notary hashes that together with the time and a salt. Only the salted hash goes into the next tick of its public chain. The recorder gets it back as a signed receipt with the time and the salt." width="880"></picture>
 
 In these drawings a filled block is a hash and an outlined one is signed. Its four digits stand for its id.
 
@@ -39,7 +39,7 @@ N=(--notary http://127.0.0.1:8797 --notary http://127.0.0.1:8798 --min-notaries 
 
 ## What a tick holds
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="../docs/img/notary-tick-dark.svg"><img src="../docs/img/notary-tick.svg" alt="Three ticks in a row. Tick 42 links tick 41, new beacons and other notaries' ticks, and holds fresh entropy and the Merkle root of the receipts given out since tick 41. Those receipts name tick 41." width="880"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="../docs/img/notary-tick-dark.svg"><img src="../docs/img/notary-tick.svg" alt="Tick 42 holds the hash of tick 41, public random values, other notaries' newest ticks, a random value of its own, and one hash over the salted hashes of everything that arrived since tick 41." width="880"></picture>
 
 A receipt names the newest tick there was when the block arrived, and its id is a leaf of the tick after that. So it's
 fixed between two ticks. The notary's clock can still be wrong, which is why a recording uses more than one notary.
@@ -48,7 +48,7 @@ While somebody records, there's a tick every 5 ms (`--tick-ms`), otherwise one a
 
 ## How a recording uses two notaries
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="../docs/img/notary-window-dark.svg"><img src="../docs/img/notary-window.svg" alt="Over time: the recorder's slot links the newest tick of each notary, its pattern is shown and filmed, and the commit with the hash of the film gets a receipt from each notary. Each window runs from the tick to the receipt on one notary's clock." width="880"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="../docs/img/notary-window-dark.svg"><img src="../docs/img/notary-window.svg" alt="The newest ticks of two notaries are hashed into a pattern, the pattern is shown and filmed, and the hash of the film goes to both notaries. Each answers with a receipt. Each window runs from the tick to the receipt on one notary's clock." width="880"></picture>
 
 The window is measured on each notary's own clock: `receipt.time_ms - tick.time_ms`. The shorter it is, the stronger the
 evidence. `alethes verify` reports it for every slot. It's meant to be weighed, not to be passed: `--max-window-ms` is
@@ -56,7 +56,7 @@ only a backstop, 5000 by default, past which a recording is rejected.
 
 ## Checking a receipt
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="../docs/img/notary-check-dark.svg"><img src="../docs/img/notary-check.svg" alt="The receipt's id is one of four leaves. Hashing them up gives a root, which has to equal the root in the notary's signed tick." width="880"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="../docs/img/notary-check-dark.svg"><img src="../docs/img/notary-check.svg" alt="A recording holds the hash, the time, the salt and the neighboring hashes in the tick. Hashed again step by step, they give a root, which has to be the one in the notary's signed tick." width="880"></picture>
 
 A recording brings all of this along: which notary received which hash, the path from each receipt to its tick, and
 the notaries' ticks from beginning to end. So `verify` asks nobody. It needs the keys of the notaries you trust and works

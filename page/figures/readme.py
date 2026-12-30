@@ -66,57 +66,54 @@ def write(name, w, h, body, title, cls="s"):
     return len(svg)
 
 # ---- the notary -----------------------------------------------------------------------------------
-T41, T42, T43, REC = "9c41", "d27a", "18ef", "5e1b"                                    # the same blocks in notary-overview and notary-tick
-LEAVES = ("c05d", REC, "77a2"); ROOT = "b6e4"
+# one hash followed through all four drawings: 56f5 is sent, salted into 5e1b, and lies under the root b6e4 of tick 42
+T41, T42, T43, SENT, REC = "9c41", "d27a", "18ef", "56f5", "5e1b"
+LEAVES = ("c05d", REC, "77a2"); ROOT = "b6e4"; CLOCK = "12:00:07.31"
 def signed(x, y, h, small=False): return value(x, y, h, "signed", small=small)
 def hashed(x, y, h, small=False): return value(x, y, h, small=small)
 V = vw("0000") / 2                                                          # half a block with four digits, and a small one
 S = vw("0000", True) / 2
+def flow(starts, x, y):
+    """smooth curves from the starts that run together into one arrow to x, y"""
+    m = x - 24; return "".join(f'<g class="a-line"><path d="M{f(a)} {f(b)}C{f((a+m)/2+6)} {f(b)} {f((a+m)/2-6)} {f(y)} {f(m)} {f(y)}"/></g>' for a, b in starts) + arrow([(m - 1, y), (x, y)])
 
 def notary_overview():
-    mid = 440; bx, by, bw, bh = 314, 140, 246, 256; lx, lw = 600, 279; X = (98, 377)
-    o = line([(mid, 0), (mid, 420)], cls="dash") + text(mid - 14, 16, "private", "name", "end") + text(mid + 14, 16, "public", "name")
-    o += runs(470, 52, 106, ["bits of drand 0", "bits of NIST beacon 0", "bits of blockchains 0"]) + text(592, 58, "beacons: drand, NIST, block hashes")
-    o += signed(470 + S, 88, "e784", True) + signed(576 - S + 4, 88, "0d6e", True) + text(592, 94, "newest ticks of other notaries")
-    o += arrow([(523, 108), (523, by - 6)]) + text(500, by + 26, "go into", "", "middle") + text(500, by + 47, "the next tick", "", "middle") + outline(bx, by, bw, bh, "") + text(bx + 14, by + 26, "notary", "name")
-    o += text(0, by + 26, "recorder", "name"); ys = (194, 238, 282)
-    for y, n, h in zip(ys, ("open", "commit", "close"), ("40db", "56f5", "6ad5")): o += text(0, y + 6, n, "mono") + signed(X[0] + 14, y, h) + line([(X[0] + 14 + V + 6, y), (164, y)])
-    o += line([(164, ys[0]), (164, ys[2])]) + dot(164, ys[1]) + arrow([(164, ys[1]), (X[1] - V - 6, ys[1])]) + value(X[1], ys[1], "0000", "blank")
-    o += text(X[1], 278, "checked,", "", "middle") + text(X[1], 299, "then dropped", "", "middle")
-    y = 360; o += text(0, y + 6, "receipt", "mono") + signed(X[0] + 14, y, REC) + arrow([(X[1], y), (X[0] + 14 + V + 6, y)]) + dot(X[1], y) + text(178, y - 10, "one for each")
-    o += text(0, y + 44, "time of arrival, salt") + noise(162, y + 38, "salt of the receipt", 40)
-    o += arrow([(X[1], y), (lx - 6, y)]) + text(mid + 14, y - 10, "only its id")
-    o += outline(lx, by, lw, bh, "") + text(lx + 14, by + 26, "log", "name"); rows = ((216, "71b0", ("a3f0",)), (288, T41, ("1d6b", "90fe")), (y, T42, LEAVES))
-    tx = lx + lw - 14 - V
-    for i, (q, t, leaves) in enumerate(rows):
-        for k, h in enumerate(leaves): o += hashed(lx + 14 + S + k * 58, q, h, True)
-        o += line([(lx + 14 + len(leaves) * 58 + 1, q), (tx - V, q)]) + signed(tx, q, t)
-        if i: o += arrow([(tx, q - 23), (tx, rows[i-1][0] + 23)]) + text(tx - 8, q - 31, "prev", "mono soft", "end")
-    o += text(lx + 14, 192, "leaves") + text(tx, 192, "ticks", "", "middle")
-    return 424, o, "A recorder sends signed open, commit and close blocks to a notary. The notary checks and drops each block and answers with a signed receipt holding the time of arrival and a salt. Only the receipt’s id crosses into public, as a leaf under the next tick in the notary’s log. Beacons and other notaries’ newest ticks go into the ticks too."
+    top, y = 62, 176; nx, nw = 262, 262; cx, cw = 606, W - 607; o = ""
+    # the one message
+    o += text(0, 40, "recorder", "name") + outline(1, top, 176, 150, "")
+    for q, n, g in ((top + 32, "hash", hashed(162 - S, top + 32, SENT, True)), (top + 76, "previous", hashed(162 - S, top + 76, "40db", True)), (top + 120, "number", text(162, top + 126, "18", "mono", "end"))): o += text(15, q + 6, n) + g
+    # what the notary makes of it
+    hx = nx + nw - 16 - V; o += text(nx, 40, "notary", "name") + outline(nx, top, nw, 230, "") + line([(178, top + 32), (nx + 18, top + 32)])
+    o += text(nx + 16, y - 22, "time") + text(nx + 16, y + 34, "salt") + noise(nx + 56, y + 28, "salt of the receipt", 40)
+    o += flow([(nx + 17, top + 32), (nx + 58, y - 28), (nx + 104, y + 28)], hx - V - 6, y) + hashed(hx, y, REC)
+    # the ticks
+    bh = 60; ys = (y - bh / 2 - 84, y - bh / 2, y - bh / 2 + 84); o += text(cx, 40, "public chain of ticks", "name")
+    for k, (q, n, leaves) in enumerate(zip(ys, (41, 42, 43), (("1d6b", "90fe"), LEAVES, ("e3a8",)))):
+        o += outline(cx, q, cw, bh, "") + text(cx + 14, q + bh / 2 + 6, f"tick {n}", "name") + "".join(hashed(cx + cw - 14 - S - (len(leaves) - 1 - i) * 60, q + bh / 2, h, True) for i, h in enumerate(leaves))
+        if k: o += arrow([(cx + 40, q - 1), (cx + 40, ys[k-1] + bh + 7)])
+    o += arrow([(hx + V + 1, y), (cx - 6, y)], True)
+    # and what goes back
+    r = 262; o += arrow([(hx, y + 21), (hx, r), (2 * V + 7, r)]) + signed(V, r, REC) + text(178, r - 10, "receipt", "", "end") + text(0, r + 44, "signed, with time and salt")
+    return 312, o, "The recorder sends one kind of message: a hash, the previous hash and a number, signed. The notary hashes it together with the time and a salt. Only that salted hash goes into the next tick of its public chain. The recorder gets it back as a signed receipt with the time and the salt."
 
 def notary_tick():
-    y, rx = 74, (180, 282, 384); cx, cw = 470, 254; a, c = V, W - V - 1; ry, bus, root = 190, 134, 284; vx = cx + cw - 14
-    for x, n, h in ((a, "tick 41", T41), (c, "tick 43", T43)): o_ = text(x, 44, n, "name", "middle") + signed(x, y, h); o = o_ if x == a else o + o_
+    xs = (150, 262, 374); ya, yb = 82, 206; cx, cw = 500, 254; vx = cx + cw - 14; a, c = V, W - V - 1; root = 284; top = 74; o = ""
+    # arriving hashes, salted one by one
+    o += text(0, ya + 6, "hashes") + text(0, ya + 27, "arrive") + text(0, yb + 6, "salted")
+    for x, s, h in zip(xs, ("2b9e", SENT, "f417"), LEAVES):
+        o += hashed(x, ya, s) + noise(x + 14, ya + 48, "salt of " + h, 40) + arrow([(x, ya + 21), (x, yb - 25)]) + hashed(x, yb, h)
+    o += text(xs[0] - 12, ya + 61, "salt", "", "end")
+    o += "".join(line([(x, yb + 21), (x, root)]) + dot(x, root) for x in xs[1:]) + arrow([(xs[0], yb + 21), (xs[0], root), (cx - 6, root)], False) + text(xs[0] + 12, root + 27, "hashed together")
+    # what the tick holds
     o += outline(cx, 14, cw, 304, "") + text(cx + 14, 44, "tick 42", "name")
-    for q, n, cls, g in ((y, "prev", "mono", hashed(vx - S, y, T41, True)), (127, "new beacons", "", runs(vx - 53, 127, 53, ["bits of drand 0", "bits of NIST beacon 0"])),
-                         (179, "other notaries’ ticks", "", hashed(vx - S, 179, "e784", True)), (232, "entropy", "mono", noise(vx - 53, 232, "entropy of tick 42", 53)), (root, "root", "mono", hashed(vx - S, root, ROOT, True))):
-        o += text(cx + 14, q + 6, n, cls) + g
-    o += arrow([(cx - 1, y), (a + V + 6, y)]) + text(300, y - 10, "prev", "mono", "middle") + arrow([(c - V - 6, y), (cx + cw + 7, y)]) + text((c - V + cx + cw) / 2, y - 10, "prev", "mono", "middle")
-    # each receipt names the tick before it ...
-    o += arrow([(rx[2], ry - 23), (rx[2], bus), (a, bus), (a, y + 23)]) + "".join(line([(x, ry - 23), (x, bus)]) + dot(x, bus) for x in rx[:2]) + text(a + 12, bus - 10, "each names tick 41, the newest when its block arrived")
-    # ... and is a leaf of the next one: the tree of RFC 6962 over three leaves
-    n, m = (rx[0] + rx[1]) / 2, 246; o += line([(rx[0], ry + 23), (rx[0], m), (rx[1], m), (rx[1], ry + 23)]) + dot(n, m) + line([(rx[2], ry + 23), (rx[2], root)]) + dot(rx[2], root)
-    o += arrow([(n, m), (n, root), (cx - 6, root)]) + text(n, root + 26, "sealed in the root of tick 42")
-    for x, h in zip(rx, LEAVES): o += signed(x, ry, h)
-    o += text(0, ry + 6, "receipts", "")
-    t = 364; o += arrow([(0, t), (W, t)]) + text(W, t - 13, "time", "", "end") + text(rx[1], t + 25, "three blocks arrive", "", "middle")
-    for x in (a, *rx, cx + cw / 2, c): o += line([(x, t - 6), (x, t + 6)])
-    for x, k in ((a, 41), (cx + cw / 2, 42), (c, 43)): o += text(x, t + 25, f"tick {k}", "", "middle")
-    return t + 34, o, "Three ticks in a row, each linking the one before. Tick 42 holds prev, new beacons, other notaries’ newest ticks, fresh entropy and a Merkle root. Three receipts given out between ticks 41 and 42 each name tick 41 and are sealed in the root of tick 42."
+    for q, n, g in ((82, "tick 41", hashed(vx - S, 82, T41, True)), (132, "drand, NIST, …", runs(vx - 53, 132, 53, ["bits of drand 0", "bits of NIST beacon 0"])),
+                    (182, "other notaries’ ticks", hashed(vx - S, 182, "e784", True)), (232, "random value", noise(vx - 53, 232, "entropy of tick 42", 53)), (root, "salted hashes", hashed(vx - S, root, ROOT, True))):
+        o += text(cx + 14, q + 6, n) + g
+    o += text(c, 44, "tick 43", "name", "middle") + signed(c, 82, T43) + arrow([(c - V - 1, 82), (cx + cw + 7, 82)])
+    return 324, o, "What tick 42 holds: the hash of tick 41, public random values from drand, NIST and others, other notaries’ newest ticks, a random value of its own, and one hash over all salted hashes. Three hashes arrived since tick 41, and each was salted first. Tick 43 holds the hash of tick 42."
 
 def notary_window():
-    ya, yr, yb = 90, 228, 366; A, B = (150, 716), (182, 786); sx, card = 286, (558, 130); cx = card[0] + card[1] / 2; end = W; o = ""
+    ya, yr, yb = 90, 228, 366; A, B = (150, 716), (182, 786); sx, hx = 286, 640; end = W; o = ""
     def lane(y, a, off):
         p, q = "", [(118, a[0] - V - 8), (a[0] + V + 8, a[1] - V - 8), (a[1] + V + 8, end)]
         for u, v in q:
@@ -124,33 +121,29 @@ def notary_window():
             p += "".join(line([(x, y - 6), (x, y + 6)], cls="soft") for x in range(off - 32, end - 8, 32) if u + 4 < x < v - 4)
         return p
     o += text(0, ya + 6, "notary A", "name") + text(0, yr + 6, "recorder", "name") + text(0, yb + 6, "notary B", "name") + lane(ya, A, A[0]) + lane(yb, B, B[0])
-    for y, X, t, r, s in ((ya, A, "60c2", "8b1d", -1), (yb, B, "f35a", "3f19", 1)):
-        ly = y - 27 if s < 0 else y + 38; o += signed(X[0], y, t) + signed(X[1], y, r) + text(X[0], ly, "tick", "mono", "middle") + text(X[1], ly, "receipt", "mono", "middle")
+    for y, X, t, r, s in ((ya, A, T41, REC, -1), (yb, B, "f35a", "3f19", 1)):
+        ly = y - 27 if s < 0 else y + 38; o += signed(X[0], y, t) + signed(X[1], y, r) + text(X[0], ly, "tick", "", "middle") + text(X[1], ly, "receipt", "", "middle")
         b = y + s * 70; o += timebar_h(X[0], X[1], b, 14, -s) + text((X[0] + X[1]) / 2, b + (24 if s < 0 else -12), f"window {'A' if s < 0 else 'B'}", "name", "middle")
-    o += arrow([(A[0], ya + 23), (A[0], yr - 8), (sx - V - 6, yr - 8)]) + arrow([(B[0], yb - 23), (B[0], yr + 8), (sx - V - 6, yr + 8)]) + hashed(sx, yr, "3b90") + text(sx, yr - 29, "slot", "mono", "middle")
-    px, pw = 338, 80; o += arrow([(sx + V + 5, yr), (px - 5, yr)]) + pattern(px, yr - pw * SH / 2, pw, "3b90", False) + text(px + pw / 2, yr - 47, "on screen", "", "middle")
-    fx, fw = 446, 80; o += arrow([(px + pw + 4, yr), (fx - 9, yr)]) + frame(fx, yr - fw * SH / 2, fw, "3b90") + text(fx + fw / 2, yr - 47, "filmed", "", "middle")
-    o += arrow([(fx + fw + 8, yr - 16), (card[0] - 5, yr - 16)]) + outline(card[0], yr - 40, card[1], 80, "") + text(cx, yr - 50, "commit", "mono", "middle")
-    for y, n, h in ((yr - 17, "video", "a71c"), (yr + 18, "slot", "3b90")): o += text(card[0] + 9, y + 6, n, "mono") + hashed(card[0] + card[1] - 7 - S, y, h, True)
-    o += arrow([(cx, yr + 40), (cx, yr + 62), (sx, yr + 62), (sx, yr + 23)]) + text((sx + cx) / 2, yr + 83, "links the slot", "", "middle")
-    r = card[0] + card[1]; o += arrow([(r + 1, yr - 12), (A[1], yr - 12), (A[1], ya + 23)]) + arrow([(r + 1, yr + 12), (B[1], yr + 12), (B[1], yb - 23)])
-    return yb + 80, o, "Time runs to the right. The recorder’s slot links the newest tick it has from notary A and from notary B, its pattern is shown and filmed, and a commit holds the hash of the film and links the slot. Both notaries answer the commit with a receipt. The window of each notary runs from its tick to its receipt, on its own clock."
+    o += arrow([(A[0], ya + 23), (A[0], yr - 8), (sx - V - 6, yr - 8)]) + arrow([(B[0], yb - 23), (B[0], yr + 8), (sx - V - 6, yr + 8)]) + hashed(sx, yr, "3b90")
+    px, pw = 344, 84; o += arrow([(sx + V + 1, yr), (px - 5, yr)]) + pattern(px, yr - pw * SH / 2, pw, "3b90", False) + text(px + pw / 2, yr - 47, "pattern", "", "middle")
+    fx, fw = 466, 84; o += arrow([(px + pw + 4, yr), (fx - 9, yr)]) + frame(fx, yr - fw * SH / 2, fw, "3b90") + text(fx + fw / 2, yr - 47, "filmed", "", "middle")
+    o += arrow([(fx + fw + 8, yr), (hx - V - 6, yr)]) + hashed(hx, yr, SENT) + text(hx, yr - 29, "hash", "", "middle")
+    r = hx + V; o += arrow([(r + 1, yr - 8), (A[1], yr - 8), (A[1], ya + 23)]) + arrow([(r + 1, yr + 8), (B[1], yr + 8), (B[1], yb - 23)])
+    return yb + 80, o, "Time runs to the right. The newest ticks of notary A and notary B are hashed into a pattern, the pattern is shown and filmed, and the hash of the film goes to both notaries. Each answers with a receipt. The window of each notary runs from its tick to its receipt, on its own clock."
 
 def notary_check():
-    y = 238; o = ""; lx = (400, 468, 536, 604); mid = (lx[0] + lx[3]) / 2; ny, ty = 152, 60; names = ("c2a9", "3f7c", "d410", "e90b"); root = "7d05"
-    n = ((lx[0] + lx[1]) / 2, (lx[2] + lx[3]) / 2)
-    for i, x in enumerate(lx): o += arrow([(x, y - 20), (x, y - 38), (n[i // 2], y - 38), (n[i // 2], ny + 20)], i == 1) if i % 2 else line([(x, y - 20), (x, y - 38), (n[i // 2], y - 38)])
-    o += line([(n[1], ny - 20), (n[1], ny - 44), (mid, ny - 44)]) + arrow([(n[0], ny - 20), (n[0], ny - 44), (mid, ny - 44), (mid, ty + 23)], True)
-    o += hashed(n[0], ny, "4f2e", True) + hashed(n[1], ny, "a8d3", True) + hashed(mid, ty, root) + text(mid - V - 12, ty + 6, "hashed up", "", "end")
-    for g, xs, t in ((("81b6", "0fe9"), (250, 308), 57), (names, lx, 58), (("6c14", "b7a5", "2e08"), (696, 754, 812), 59)):
-        for h, x in zip(g, xs): o += hashed(x, y, h, True)
-        o += text((xs[0] + xs[-1]) / 2, y + 38, f"leaves of tick {t}" if t == 58 else f"tick {t}", "name" if t == 58 else "", "middle")
-    o += outline(212, y - 28, 638, 78, "soft")
-    kx = 690; o += outline(kx, ty - 50, 160, 78, "") + text(kx + 14, ty - 24, "tick 58", "name") + text(kx + 14, ty + 6, "root", "mono") + hashed(kx + 146 - S, ty, root, True)
-    o += line([(mid + V + 6, ty), (596, ty)]) + yes(614, ty) + line([(632, ty), (kx - 6, ty)]) + text(614, ty - 18, "same", "good", "middle")
-    o += text(0, ty - 29, "receipt", "mono") + signed(V, ty, names[1]) + text(0, ty + 42, "seq 57", "mono") + text(0, ty + 66, "so it’s under", "") + text(0, ty + 87, "tick 58", "")
-    q = 332; o += arrow([(V, ty + 100), (V, q), (212, q)]) + text(V + 12, q - 10, "a range of ticks") + text(222, q + 6, "notary", "name") + arrow([(286, q), (mid, q), (mid, y + 56)]) + text(300, q - 10, "their leaves")
-    return q + 20, o, "To check a receipt that names tick 57, ask the notary for the leaves of a range of ticks. The receipt’s id is one of the four leaves of tick 58. Hashed up, they give the same root as the one in the signed tick 58."
+    y0, y1, y2 = 74, 158, 242; cw = 214; ex = cw - 14; o = outline(1, 14, cw, 274, "") + text(15, 42, "in the recording", "name")
+    for q, n, g in ((y0, "hash", hashed(ex - S, y0, SENT, True)), (y0 + 42, "time", text(ex, y0 + 48, CLOCK, "mono", "end")), (y0 + 84, "salt", noise(ex - 48, y0 + 84, "salt of the receipt", 48)),
+                    (y0 + 126, "neighbors", hashed(ex - S, y0 + 126, LEAVES[0], True)), (y0 + 168, "", hashed(ex - S, y0 + 168, LEAVES[2], True))): o += text(15, q + 6, n) + g
+    # hashed again, step by step, up to the root
+    a, b, c = 340, 476, 612; q = y0 + 42; j = 262
+    o += flow([(cw + 8, y0), (cw + 8, q), (cw + 8, y0 + 84)], a - V - 6, q) + hashed(a, q, REC) + text(a, q - 31, "salted", "", "middle")
+    o += arrow([(a + V + 1, q), (b - V - 6, q)]) + hashed(b, q, "4f2e") + arrow([(b + V + 1, q), (c - V - 6, q)]) + hashed(c, q, ROOT)
+    o += arrow([(cw + 8, y0 + 126), (b, y0 + 126), (b, q + 25)]) + arrow([(cw + 8, y0 + 168), (c, y0 + 168), (c, q + 25)])
+    # and the notary's own word
+    kx = 734; o += outline(kx, q - 58, W - 1 - kx, 82, "") + text(kx + 14, q - 32, "tick 42", "name") + text(kx + 14, q + 6, "signed", "soft") + hashed(W - 15 - S, q, ROOT, True)
+    o += line([(c + V + 6, q), (676, q)]) + yes(693, q) + line([(710, q), (kx - 6, q)]) + text(693, q - 18, "same", "good", "middle")
+    return 294, o, "A recording holds the hash, the time and the salt, and the neighboring hashes in the tick. Hashed again step by step they give the salted hash, then a root, which has to be the one in the notary’s signed tick 42. Nobody has to be asked."
 
 # ---- the other READMEs ----------------------------------------------------------------------------
 def parts():
