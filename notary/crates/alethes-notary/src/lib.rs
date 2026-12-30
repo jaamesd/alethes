@@ -681,9 +681,17 @@ async fn post_entry(
     Ok(Json(receipt))
 }
 
+#[derive(Default, Deserialize)]
+struct Live {
+    // ticks no closer together than this, in ms: for a line that is only there in case another gets stuck
+    #[serde(default)]
+    every: u64,
+}
+
 async fn live(
     State(app): State<Shared>,
     ConnectInfo(Caller(who)): ConnectInfo<Caller>,
+    Query(asked): Query<Live>,
     ws: WebSocketUpgrade,
 ) -> Result<Response, ApiError> {
     app.takes(who.ip(), false)?;
@@ -694,14 +702,14 @@ async fn live(
         .max_message_size(MAX_MESSAGE)
         .max_frame_size(MAX_MESSAGE)
         .on_upgrade(move |socket| async move {
-            serve_live(app, socket, who).await;
+            serve_live(app, socket, who, Duration::from_millis(asked.every)).await;
             drop(pass);
         }))
 }
 
 // One task reads a client's blocks and one writes to it, joined by a bounded
 // queue: a client that stops reading fills its own queue and is dropped.
-async fn serve_live(app: Shared, socket: WebSocket, who: SocketAddr) {
+async fn serve_live(app: Shared, socket: WebSocket, who: SocketAddr, every: Duration) {
     let (mut sink, mut stream) = socket.split();
     let (out, mut queued) = mpsc::channel::<(Written, String)>(LIVE_QUEUE);
     let writer = tokio::spawn(async move {
@@ -726,12 +734,17 @@ async fn serve_live(app: Shared, socket: WebSocket, who: SocketAddr) {
     app.stay_awake(who.ip());
     // a message that has to wait for its sender's rate; nothing more is read until it is dealt with
     let mut held: Option<(tokio::time::Instant, Option<Entry>)> = None;
+    let mut told = tokio::time::Instant::now();
     let mut open = first.is_none_or(|first| out.try_send((None, first)).is_ok()) && !*down.borrow();
     while open {
         tokio::select! {
             _ = down.changed() => break,
             tick = ticks.recv() => match tick {
-                Ok(event) => open = out.try_send((None, event)).is_ok(),
+                Ok(_) if told.elapsed() < every => {}
+                Ok(event) => {
+                    told = tokio::time::Instant::now();
+                    open = out.try_send((None, event)).is_ok();
+                }
                 // this client fell behind the tick stream; it gets the next one
                 Err(broadcast::error::RecvError::Lagged(_)) => {}
                 Err(broadcast::error::RecvError::Closed) => break,

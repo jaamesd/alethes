@@ -50,7 +50,11 @@ type Socket =
     tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
 
 async fn live(n: &Handle) -> Socket {
-    let url = format!("{}/v2/live", n.url().replacen("http", "ws", 1));
+    line(n, "").await
+}
+
+async fn line(n: &Handle, query: &str) -> Socket {
+    let url = format!("{}/v2/live{query}", n.url().replacen("http", "ws", 1));
     tokio_tungstenite::connect_async(url).await.unwrap().0
 }
 
@@ -67,6 +71,35 @@ async fn receipts(socket: &mut Socket, count: usize) -> Vec<Signed> {
         }
     }
     out
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_second_line_takes_over_and_brings_few_ticks() {
+    let n = notary(None, 100_000).await;
+    let (mut first, mut second) = (line(&n, "").await, line(&n, "?every=200").await);
+    let entries = smuggle("two lines ", 40);
+    let send = |e: &Entry| Message::Text(serde_json::to_string(e).unwrap().into());
+    for e in &entries[..30] {
+        first.send(send(e)).await.unwrap();
+    }
+    let told = receipts(&mut first, 30).await;
+    // it goes on from before what the first line had brought, and gets the same receipts for that
+    for e in &entries[20..] {
+        second.send(send(e)).await.unwrap();
+    }
+    let again = receipts(&mut second, 21).await;
+    assert_eq!(again[..10], told[20..]);
+
+    let ticks = async |s: &mut Socket| {
+        let (until, mut n) = (Instant::now() + Duration::from_secs(1), 0);
+        while let Ok(Some(Ok(m))) = tokio::time::timeout_at(until.into(), s.next()).await {
+            n += m.to_text().unwrap().starts_with(r#"{"blocks""#) as usize
+                + m.to_text().unwrap().starts_with(r#"{"tick""#) as usize;
+        }
+        n
+    };
+    let (many, few) = tokio::join!(ticks(&mut first), ticks(&mut second));
+    assert!(many > 20 && (2..=8).contains(&few), "{many} and {few}");
 }
 
 #[tokio::test(flavor = "multi_thread")]

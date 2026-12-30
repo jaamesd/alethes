@@ -200,6 +200,7 @@ pub(crate) async fn record(
     State(app): State<Shared>,
     ConnectInfo(Caller(who)): ConnectInfo<Caller>,
     AxPath(key): AxPath<String>,
+    Query(asked): Query<Live>,
     ws: WebSocketUpgrade,
 ) -> Result<Response, ApiError> {
     let (to, url) = app.forward.url_of(&key)?;
@@ -213,7 +214,7 @@ pub(crate) async fn record(
     let far = app
         .forward
         .outside
-        .spawn(dial(url, introduce(&app.key, &to, now_ms())))
+        .spawn(dial(url, asked.every, introduce(&app.key, &to, now_ms())))
         .await;
     let far = far.ok().flatten().ok_or_else(unreachable)?;
     Ok(ws
@@ -226,8 +227,8 @@ pub(crate) async fn record(
         }))
 }
 
-async fn dial(url: String, from: String) -> Option<Far> {
-    let url = format!("{}/v2/live", url.replacen("http", "ws", 1));
+async fn dial(url: String, every: u64, from: String) -> Option<Far> {
+    let url = format!("{}/v2/live?every={every}", url.replacen("http", "ws", 1));
     let mut request = url.into_client_request().ok()?;
     request.headers_mut().insert(FROM, from.parse().ok()?);
     let limits = WebSocketConfig::default()
