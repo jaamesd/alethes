@@ -1,0 +1,38 @@
+/* Figures. Everything is scoped under .art; variables fall back when the page doesn't set its own. */
+.art{--a-ink:var(--ink,#172637);--a-bg:var(--bg,#f7f3ea);--a-soft:var(--soft,#465766);--a-rule:#a4aaa9;--a-bad:#a0143a;--a-good:#1b7446;
+/* the print: the same ink in both color schemes, its paper and its light a little dimmed in the dark */
+--a-print:#172637;--a-pale:#f7f3ea;--a-clear:#fffdf5;--a-sky:#1fc4ff;--a-sun:#ffc61a;--a-leaf:#52be92;--a-mint:#9be0c8;--a-lavender:#b9c9f7;--a-lime:#c6dc3c;--a-sand:#dcd2b9;--a-pink:#f7abe4;
+display:block;width:100%;height:auto;overflow:visible}
+@media (prefers-color-scheme:dark){.art{--a-ink:var(--ink,#f5f1e8);--a-bg:var(--bg,#101c28);--a-soft:var(--soft,#c3ced4);--a-rule:#637383;--a-bad:#ff96ad;--a-good:#5fcf95;--a-pale:#e3decf;--a-clear:#e9e4d6;--a-sky:#30b9e9;--a-sun:#efbb22;--a-leaf:#4db08d;--a-mint:#8dccb6;--a-lavender:#a9b8e2;--a-lime:#b5c93a;--a-sand:#c9c0a9;--a-pink:#e29cd0}}
+.art.defs{position:absolute;width:0;height:0}
+.art text{font:400 18px "Helvetica Neue",Arial,sans-serif;fill:var(--a-ink)}
+.art .a-soft,.art .a-was{font-size:17.5px;fill:var(--a-soft)}.art .a-name{font-weight:600}.art .a-bad:not(g){fill:var(--a-bad);font-weight:600}.art text.a-print{fill:var(--a-print)}
+.art .a-mono,.art .a-hex{font-family:Menlo,Consolas,"Liberation Mono",monospace}.art .a-mono{font-size:17.5px}.art .a-hex{font-size:18px}
+.art.n text{font-size:15px}.art.n .a-soft,.art.n .a-was,.art.n .a-mono{font-size:14px}.art.n .a-hex{font-size:18px}.art .a-small .a-hex,.art.n .a-small .a-hex{font-size:15px}
+.art.s text{font-size:17px}.art.s .a-soft,.art.s .a-was,.art.s .a-mono{font-size:16px}.art.s .a-hex{font-size:18px}
+/* a hash is cut out of the ink, a signature is written on the paper */
+.art .a-block{fill:var(--a-ink)}.art .a-hash .a-hex{fill:var(--a-bg)}
+.art .a-signed .a-block{fill:none;stroke:var(--a-ink);stroke-width:1.6}
+.art .a-hash.a-wrong .a-block{fill:var(--a-bad)}.art .a-signed.a-wrong .a-block{stroke:var(--a-bad);stroke-width:2}.art .a-signed.a-wrong .a-hex{fill:var(--a-bad)}
+.art .a-blank .a-block{fill:none;stroke:var(--a-soft);stroke-width:1.1;stroke-dasharray:4 4}
+.art .a-bar{fill:var(--a-ink)}.art .a-zero{fill:var(--a-rule);opacity:.42}.art .a-bar.a-bad{fill:var(--a-bad)}
+.art .a-line{fill:none;stroke:var(--a-ink);stroke-width:1.6;stroke-linejoin:round}.art .a-heavy{stroke-width:2.5}.art .a-x{stroke-width:2}.art .a-thin{stroke-width:1.1}.art .a-head{fill:var(--a-ink);stroke:none}.art .a-dot{fill:var(--a-ink)}
+.art .a-line.a-dim{stroke:var(--a-rule);stroke-width:1}.art .a-line.a-dash{stroke:var(--a-soft);stroke-width:1.1;stroke-dasharray:4 4}
+.art .a-line.a-bad{stroke:var(--a-bad)}.art .a-bad .a-head{fill:var(--a-bad)}.art .a-line.a-soft{stroke:var(--a-soft)}.art .a-soft .a-head{fill:var(--a-soft)}
+.art .a-line.a-print{stroke:var(--a-print)}.art .a-print .a-head,.art .a-dot.a-print{fill:var(--a-print)}
+.art .a-gap{fill:none;stroke:var(--a-bg);stroke-width:13}
+.art .a-hat{stroke:var(--a-ink);stroke-width:1.1}.art .a-hidden{stroke:var(--a-ink);stroke-width:1.1}
+/* shown through <use>, where a selector can't reach in from .art */
+.a-paper{fill:var(--a-clear)}.a-cells{fill:none;shape-rendering:crispEdges}.a-sky{stroke:var(--a-sky)}.a-sun{stroke:var(--a-sun)}.a-leaf{stroke:var(--a-leaf)}.a-mint{stroke:var(--a-mint)}.a-lavender{stroke:var(--a-lavender)}.a-lime{stroke:var(--a-lime)}.a-sand{stroke:var(--a-sand)}.a-pink{stroke:var(--a-pink)}.a-off{stroke:var(--a-print);opacity:var(--d,.3)}
+.art .a-beam{fill:var(--a-sun);opacity:.2}
+.art .hit0{fill:transparent}
+.art .a-late{fill:var(--a-bad)}.art .x-frames{fill:none}.art .x-good{stroke:var(--a-good)}.art .x-bad{stroke:var(--a-bad)}.art .x-unsure{stroke:#a87400}.art .x-holes{fill:none;stroke:var(--a-bg)}.art .x-real{shape-rendering:crispEdges}
+/* verdicts: green is right, yellow leaves doubt, red is wrong */
+.art .a-passes{fill:#e2f0df}.art .a-fails{fill:#f0bcc2}.art .a-doubt{fill:#fbe28f}.art .a-unsure{fill:#7a5200;font-weight:600}.art .a-good:not(g){fill:var(--a-good);font-weight:600}.art .a-line.a-good{stroke:var(--a-good)}
+@media (prefers-color-scheme:dark){.art .a-passes{fill:#132c28}.art .a-fails{fill:#642a3d}.art .a-doubt{fill:#4d4016}.art .a-unsure{fill:#efbb22}.art .x-unsure{stroke:#efbb22}}
+/* the three satellite systems of the GNSS figure, one color each from the sky to the comparison, and the two beacons of the press conference; s-p: on a picture, whose paper stays light in the dark */
+.art .s-0{--a-ink:#2446c0;--a-soft:#2446c0;--a-print:#2446c0}.art .s-1{--a-ink:#bb6500;--a-soft:#bb6500;--a-print:#bb6500}.art .s-2{--a-ink:#0f8078;--a-soft:#0f8078;--a-print:#0f8078}
+@media (prefers-color-scheme:dark){.art .s-0:not(.s-p){--a-ink:#84a4ff;--a-soft:#84a4ff;--a-print:#84a4ff}.art .s-1:not(.s-p){--a-ink:#f2a03d;--a-soft:#f2a03d;--a-print:#f2a03d}.art .s-2:not(.s-p){--a-ink:#45cfc4;--a-soft:#45cfc4;--a-print:#45cfc4}}
+.art .x-t0{stroke:#1b7446}.art .x-t1{stroke:#467a34}.art .x-t2{stroke:#707f23}.art .x-t3{stroke:#9a8412}.art .x-t4{stroke:#c58a00}.art .x-t5{stroke:#bc6c0e}.art .x-t6{stroke:#b24f1d}.art .x-t7{stroke:#a9322c}.art .x-t8{stroke:#a0143a}
+@media (prefers-color-scheme:dark){.art .x-t0{stroke:#5fcf95}.art .x-t1{stroke:#83ca78}.art .x-t2{stroke:#a7c55c}.art .x-t3{stroke:#cbc03f}.art .x-t4{stroke:#efbb22}.art .x-t5{stroke:#f3b245}.art .x-t6{stroke:#f7a868}.art .x-t7{stroke:#fb9f8a}.art .x-t8{stroke:#ff96ad}}
+.art .x-spot{fill:var(--a-ink);stroke:var(--a-bg);stroke-width:2.5}

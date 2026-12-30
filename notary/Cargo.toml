@@ -1,0 +1,6 @@
+[workspace]
+resolver = "2"
+members = ["crates/alethes-core", "crates/alethes-notary", "crates/alethes-cli"]
+
+[profile.dev]
+debug = "line-tables-only"

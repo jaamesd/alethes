@@ -1,0 +1,60 @@
+name: AlethesApp
+options:
+  bundleIdPrefix: dev.boreal
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+packages:
+  AlethesKit:
+    path: ../AlethesKit
+targets:
+  AlethesApp:
+    type: application
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: Sources
+      - path: Assets.xcassets
+    dependencies:
+      - package: AlethesKit
+        product: AlethesKit
+      - package: AlethesKit
+        product: AlethesUI
+    info:
+      path: Info.plist
+      properties:
+        CFBundleDisplayName: Alethes
+        CFBundleShortVersionString: "0.1"
+        CFBundleVersion: "1"
+        UILaunchScreen: {}
+        UIRequiresFullScreen: true
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
+        NSCameraUsageDescription: Alethes records you with the front camera while the screen shows a challenge pattern.
+        NSMicrophoneUsageDescription: Alethes plays quiet, high sounds while it records and listens for them and for the hum of the mains. It keeps nothing else, so no speech.
+        NSMotionUsageDescription: Alethes records how the phone moves so the motion can be matched against the video.
+        NSLocalNetworkUsageDescription: Alethes talks to notaries and the examiner on your local network.
+        NSLocationWhenInUseUsageDescription: Alethes records where a video is made, so that the place can be checked.
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.boreal.app
+        TARGETED_DEVICE_FAMILY: "1"
+        CODE_SIGN_STYLE: Automatic
+        DEVELOPMENT_TEAM: ""
+        SWIFT_VERSION: "5.0"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        ENABLE_USER_SCRIPT_SANDBOXING: YES
+schemes:
+  AlethesApp:
+    build:
+      targets:
+        AlethesApp: all
+    run:
+      config: Debug

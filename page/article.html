@@ -1,0 +1,262 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Alethes: constructive temporal provenance as a good-faith signal against video manipulation</title>
+<meta name="description" content="A scene is lit with a projected watermark made from random values published a moment earlier, and servers sign a hash of each frame right after, so there’s little time to fake it.">
+<meta property="og:title" content="Alethes: constructive temporal provenance as a good-faith signal against video manipulation">
+<meta property="og:description" content="A scene is lit with a projected watermark made from random values published a moment earlier, and servers sign a hash of each frame right after, so there’s little time to fake it.">
+<link rel="icon" type="image/png" sizes="180x180" href="icon.png">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="art.css">
+</head>
+<body>
+<article>
+<a class="brand" href="#top" aria-label="Alethes, back to the top"><svg viewBox="104 148 816 718" aria-hidden="true"><defs><clipPath id="legl"><path d="M400 156L624 156L343.1 840.6A28 28 0 0 1 317.2 858.0L153.8 858.0A28 28 0 0 1 127.8 819.4z"/></clipPath><clipPath id="legr"><path d="M400 156L624 156L896.2 819.4A28 28 0 0 1 870.2 858.0L706.8 858.0A28 28 0 0 1 680.9 840.6z"/></clipPath><clipPath id="legt"><path d="M392.9 173.4A28 28 0 0 1 418.8 156.0L605.2 156.0A28 28 0 0 1 631.1 173.4L912 858L112 858z"/></clipPath></defs><g clip-path="url(#legt)"><path d="M400 156L624 156L343.1 840.6A28 28 0 0 1 317.2 858.0L153.8 858.0A28 28 0 0 1 127.8 819.4z" fill="#1fc4ff"/><path d="M400 156L624 156L896.2 819.4A28 28 0 0 1 870.2 858.0L706.8 858.0A28 28 0 0 1 680.9 840.6z" fill="#ff74cc"/><path d="M400 156L624 156L896.2 819.4A28 28 0 0 1 870.2 858.0L706.8 858.0A28 28 0 0 1 680.9 840.6z" fill="#1f59cc" clip-path="url(#legl)"/></g><circle cx="512" cy="612" r="112" fill="#ffc61a"/><circle cx="512" cy="612" r="112" fill="#1f981a" clip-path="url(#legl)"/><circle cx="512" cy="612" r="112" fill="#ff5a15" clip-path="url(#legr)"/></svg><span>Alethes</span></a>
+<header>
+<h1>Constructive temporal provenance as a <span style="white-space:nowrap">good-faith</span> signal against video manipulation</h1>
+<p class="by">James Deng, December 2026. <!--CODE--></p>
+</header>
+
+<!--NAV-->
+
+<p>A few years ago, as deepfakes became easy to make, there was a lot of talk about fake news and how to safeguard trust in photographic evidence. The worry was that if the public had no easy way to tell real from fake, we’d retrogress to premodern dynamics, where what counted as true came down to eyewitness testimony, hearsay and who you trusted rather than hard evidence.</p>
+<p>But why did people trust photos more before? Because the editing tools weren’t as good. Edits took more time and looked worse, so you didn’t have to look that closely to spot a fake. If we could constrain how much time there was to make a picture, we’d get that advantage back even if the tools get better.</p>
+<p>Then an idea hit, what if...</p>
+<figure class="origin" id="origin">
+<div><!--PHOTO--></div>
+<b class="plus">+</b>
+<div><img src="postcard.jpg" width="1200" height="783" alt="A postcard from John in Toledo to Miss Maud Snook in Jonesville, Michigan: Boat ride to Toledo was fine, wished you were along. Received your letter yesterday and if possible will be in Jonesville next Sunday. Postmark: Toledo, Ohio, June 13, 7:30 PM, 1909."></div>
+<figcaption><b>Figure 1.</b> <span class="wide-only">Left</span><span class="narrow-only">Top</span>: pre-Photoshop, edits were much easier to spot and took longer to do. <span class="wide-only">Right</span><span class="narrow-only">Bottom</span>: a postcard written after the boat ride and before the postmark.</figcaption></figure>
+<p>A postcard of an event constrains how much time there was to edit the picture. It was made after the event it depicts and before the postmark. The less time there is between the two, the harder it is to make a convincing edit.</p>
+<p>This concept, a timestamp plus a postmark, evolved into Alethes. It puts a watermark on the scene itself, by lighting it with a pattern made from distributed randomness that anyone can verify, and servers sign each frame right after it’s filmed. Filming the pattern takes no extra time, but adding it convincingly to a fake does, and the signature follows almost immediately. There’s a <a href="#demo">working demo</a>.</p>
+<p>In 2019, I and a few others tried pitching this internally at Google and Apple, but people were more focused on how deepfakes and misrepresented photos would affect the upcoming election, so things didn’t go anywhere aside from a patent referral that ended up as a dpub <a class="ref">[@deng]</a>. Google ended up relying on reverse image search for provenance <a class="ref">[@about]</a>, on fact checkers <a class="ref">[@facts]</a>, and on boosting governments and traditional media <a class="ref">[@raise_]</a>, with mixed results. Most of the people we talked to, especially in platform security, thought <a href="#signing">sensor signing</a> ought to be enough, even though nobody was really willing to vouch for Sony’s implementation. Now that the security of mainstream cryptographic primitives is uncertain, network-based security is worth revisiting.</p>
+
+<h2 id="concept">Core concept</h2>
+
+<figure class="wide" id="whole"><!--WHOLE-->
+<figcaption><b>Figure 2.</b> The whole loop. Filled blocks are hashes, outlined ones are signatures.</figcaption></figure>
+
+<p>The pattern comes from a hash of public random values, and can be a QR code, colored light or a grid of dots. Some of the values come from servers called notaries, which publish new ones many times a second, and others come less often from independent sources such as drand, the NIST beacon and blockchains. Nobody can know the pattern before all its values are out, so any frame that contains it was finished after that. Colored light and dots fall on the scene itself, so the rest of the frame can be checked against them.</p>
+
+<p>The notaries sign the hash of the frame together with the time, which shows that it was finished by then. These two limits are the frame’s temporal provenance. The time between them, from the newest notary value in the pattern to the signature, is its window, and the shorter that is, the harder the frame was to fake.</p>
+
+<p>Each hash includes the one before it, and each new pattern depends on frames that were already signed, so it shows if anyone changes or reorders frames, or cuts any out of the middle. Recompressing the video changes the hashes too, so only the original file can be verified.</p>
+
+<p>An attacker can still record many times and publish the best attempt, although each one has to be made live.</p>
+
+<figure class="wide" id="over"><!--OVER-->
+<figcaption><b>Figure 3.</b> The next frame is filmed before the last signature is back.</figcaption></figure>
+
+<h3 id="compute">Creating asymmetry</h3>
+
+<p>An attacker has to commit to each frame within its window, while whoever checks the video can take as long as they like. The scene can still be prepared in advance, but the light can only be added once the pattern is known, and the longer that takes, the later the signature.</p>
+
+<p>With so little time, a generator has to trade the whole picture against its details. Transformer models split a picture into tokens, and tokens half as wide mean four times as many of them and at least four times the compute <a class="ref">[@dit]</a>. LTX-Video makes five seconds of low-resolution video in two seconds on an H100 GPU, with tokens that each cover 32 × 32 pixels over eight frames. Such large tokens let it keep the whole scene consistent, but its authors say they limit fine detail, which its last step has to add back <a class="ref">[@ltx]</a>. It also makes all the frames of a clip together, so it can’t follow a pattern that depends on earlier frames having been signed.</p>
+
+<p>The cheapest attack is probably to prepare a scene and only relight it live, for example by blending one prerendered version per color. That gets harder when the light differs from spot to spot, or when the person or the camera moves. Newer video models are another shortcut, because they need only a few denoising steps <a class="ref">[@causvid]</a>. I expect both attacks to leave mistakes that a detector can find, but I haven’t tested that.</p>
+
+<p>An attacker can also rent more GPUs in a data center. The trip there and back often takes only tens of milliseconds, and the windows of real frames vary by more than that, so the extra delay would look like a slow connection.</p>
+
+<p>The window says nothing about a screen, a mask or a staged scene in front of the camera, which need <a href="#checks">other checks</a>.</p>
+
+<h3 id="limit">Exploiting asymmetry</h3>
+
+<p>A fake has to get both the whole picture and its details right within the window, but a mistake in either can give it away, so a detector can specialize in one. It might look only for sensor noise in a small crop at full resolution, or only at whether the light and the shapes agree across the frame. Either is easier to build than a generator that does both live.</p>
+
+<p>The attacker also has to commit before knowing how closely the video will be checked. You can decide that later, offline, so most videos can get a cheap check while the compute goes to the ones that matter most or look suspicious. You can also check a video again with detectors that didn’t exist when it was signed.</p>
+
+<p>The window helps decide how much checking a video needs. Frames with shorter windows should score higher, and the lower the score, the more the other checks have to show. A cutoff wouldn’t work, because a slow connection lengthens the window of a real video, and a fast attacker can get a short one. Every delay has to count, or an attacker could hold back hashes and blame the network.</p>
+
+<p>A short window should also mean fewer false alarms. When a detector finds something odd, the slower ways of faking it are already ruled out, so a harmless cause becomes more likely.</p>
+
+<h2 id="security">Security and privacy</h2>
+
+<h3 id="notaries">Independent notaries</h3>
+
+<p>Several notaries sign every frame, because a single one could lie about the time, and they should be run by organizations that don’t trust each other. One honest notary is then enough, as long as the verifier insists on a fixed list and counts the longest of their windows. The downside is that any of them can lower a recording’s score by signing late, or make it fail by not signing.</p>
+
+<p>Backdating can also be found out afterwards. Each notary links the values it publishes into a signed chain, along with hashes of everything it has signed and, about once a second, the others’ latest values. To backdate a signature by more than about a second, it would have to rewrite a value that the others have already signed.</p>
+
+<figure class="wide one" id="notary">
+<div><!--N2--></div>
+<figcaption><b>Figure 4.</b> Three notaries’ chains after B rewrites a value.</figcaption></figure>
+
+<p>If a notary showed you a forged value and everyone else the real one, the chain of any honest notary that follows it would give it away, because it includes the real one.</p>
+
+<p>If all the notaries collude, they can give an attacker their values early or backdate signatures, but the values from drand, NIST and blockchains still show that the video was finished after those values came out.</p>
+
+<p>If a notary refuses to serve you, your hashes still reach its chain through the other notaries, but that only dates them to within about a second. To get its signature on every frame, you can have another notary forward your hashes, which it can drop or delay, but not change unnoticed.</p>
+
+<p>Someone could also try to store a file in a notary’s chain by sending pieces of it as hashes. The chain is public and permanent, so an illegal file could never be taken out again. That’s why notaries publish only salted hashes.</p>
+
+<figure class="wide quad" id="abuse">
+<div><p class="case">Refusing to serve someone</p><!--A1--></div>
+<div><p class="case">Using notaries as free storage</p><!--A2--></div>
+<figcaption><b>Figure 5.</b> What prevents two kinds of abuse. The sender can’t know the salt in advance.</figcaption></figure>
+
+<h3 id="funding">A market for notaries</h3>
+
+<p>Notaries could charge for each hash they sign. That would pay for running them, and it would make flooding them with junk or hiding files in their chains expensive. Today they only limit how much each address can send, which an attacker with many addresses can get around.</p>
+
+<p>They could also sell optional services, such as storing the original video, encrypted so that they can’t watch it.</p>
+
+<p>A notary that lives off the people it signs for might be tempted to do one of them a favor. But the verifier chooses which notaries count, so one that’s caught backdating would lose the rest of its customers. Payments could also reveal who is filming, unless they’re made with prepaid tokens that can’t be traced back to the buyer <a class="ref">[@privacypass]</a>.</p>
+
+<h3 id="signing">The case against trusted hardware</h3>
+
+<p>Cameras from Nikon, Sony, Google and Apple sign photos with a key stored in the device. But whoever wants to fake a photo also owns the camera, and can take as long as they like to extract the key, or to get the camera to sign a picture it never took. You also have to trust the manufacturer, which a government can put pressure on. Early on, as I remember it, Sony insisted on designing its own cryptographic algorithms, not just its own implementation of standard ones, which didn’t inspire confidence.</p>
+
+<p>With a stolen key, a fake made on Friday can be dated Monday, whereas with three notaries the attacker would have to pay off all of them. If the signature scheme itself is ever broken, a camera’s signature proves nothing anymore, but the notaries’ chains are linked by hashes, so any copy saved before then would still date older videos to within about a second.</p>
+
+<figure class="wide quad" id="net">
+<div><p class="case">One key in the camera</p><!--NET1--></div>
+<div><p class="case">Three notaries</p><!--NET2--></div>
+<figcaption><b>Figure 6.</b> Backdating a fake with a stolen key, and with a paid notary.</figcaption></figure>
+
+<p>An outside timestamp would also prevent that, but without the pattern, the photo could have been finished weeks earlier.</p>
+
+<p>The drawbacks are that the camera has to be online, and that the signatures don’t show whether a camera made the picture at all. To show that too, notaries can sign the hash of a photo that a camera has already signed.</p>
+
+<figure class="wide">
+<table class="versus">
+<thead><tr><th></th><th>What it’s meant to tell you</th><th>What you have to trust</th><th>Known problems</th></tr></thead>
+<tbody>
+<tr><td>Nikon Z6 III</td><td data-h="Claim"><span>This camera signed it</span></td><td data-h="Trust"><span>The camera</span></td><td data-h="Problems"><span>It signed a picture it hadn’t taken. Nikon said it would revoke its certificates <a class="ref">[@nikon]</a></span></td></tr>
+<tr><td>Sony α7 IV</td><td data-h="Claim"><span>This camera signed it</span></td><td data-h="Trust"><span>The camera</span></td><td data-h="Problems"><span>A researcher showed how to read out its key <a class="ref">[@sony]</a>. Whether Sony’s verifier would accept a forgery is untested</span></td></tr>
+<tr><td>Google Pixel</td><td data-h="Claim"><span>An unmodified Pixel took it</span></td><td data-h="Trust"><span>Its security chip and Android</span></td><td data-h="Problems"><span>A researcher broke into the phone’s software and had the chip sign an AI image <a class="ref">[@pixel]</a></span></td></tr>
+<tr><td>Apple Reference Image</td><td data-h="Claim"><span>This sensor took it, between two times</span></td><td data-h="Trust"><span>Apple’s sensor, certificates, clock and servers</span></td><td data-h="Problems"><span>None I know of. Photos only, and the earlier time is often several minutes old <a class="ref">[@apple]</a></span></td></tr>
+<tr><td>Alethes</td><td data-h="Claim"><span>How much time there was to make the frame</span></td><td data-h="Trust"><span>One honest notary on the verifier’s list. For now there are only two, and I run both</span></td><td data-h="Problems"><span>A prepared scene can be <a href="#compute">relit live</a>. Live face swaps are left to <a href="#checks">other checks</a></span></td></tr>
+</tbody></table>
+</figure>
+
+<h3 id="context">Out-of-context footage</h3>
+
+<p>The most common misleading pictures are real, but shown with a false claim about when or where they were taken <a class="ref">[@ammeba]</a>. Footage of the war in Syria was shared as new footage from Gaza <a class="ref">[@bellingcat]</a>, a 2015 explosion in China as a Russian airstrike on Ukraine <a class="ref">[@tianjin]</a>, and a year-old video of a blizzard in Japan as Lake Tahoe <a class="ref">[@niseko]</a>. Alethes shows when each frame was finished, so an old video can’t simply be signed as new. Someone could still film it off a screen, but then the pattern falls on the screen and not on the scene, and <a href="#checks">other checks</a> have to catch that.</p>
+
+<p>The place is easier to fake. The iPhone app can sign the phone’s location, so nobody who reposts the video can change or remove it unnoticed, but whoever controls the phone can still fake it. The app also records the air pressure, which the verifier compares with nearby weather stations but doesn’t score yet, and the hum of the power grid, which could be compared with a log of the grid’s frequency <a class="ref">[@enf]</a>.</p>
+
+<p>Real footage can also mislead through what’s left out. If an outlet published the original frames of its edit and the signed hashes of the whole interview, anyone could see how much is missing, where, and in which order it was filmed. Long term, I’d like viewers to expect this from news media.</p>
+
+<p>Segments could also be censored, for example to protect a source, and the rest could still be verified. The signed hashes would show how much was left out, and that the hashes of the omitted frames reached the notaries on time.</p>
+
+<h3 id="privacy">Privacy advantages</h3>
+
+<p>A detection service has to see a video to judge it. A notary only signs hashes, which don’t show what was filmed, so you can have everything you film signed and decide later what to publish.</p>
+
+<p>If someone claims that you cut out something important, a neutral third party could do a black-box check: it looks at the missing frames, compares them with the signed hashes, and reports only the result. That would also work for a video you never publish, for example if your landlord wants proof that the apartment was undamaged when you moved out.</p>
+
+<figure class="wide" id="slice"><!--SLICE-->
+<figcaption><b>Figure 7.</b> A recording with only some of its frames published.</figcaption></figure>
+
+<p>A notary does learn when you film and your IP address, though forwarding hides the address from all but one of them. For now the app also sends the phone’s model, its iOS version and the size of each encoded frame, which hints at how much is moving. Those could be left out.</p>
+
+<h2 id="checking">Offline verification</h2>
+
+<p>A video can carry the proof of when it was made: the chain of hashes and a sample of the signatures, about 4% of the file’s size. With the notaries’ public keys, anyone can check it without a connection, then look for contradictions in the video itself. This only works with the original file, because re-encoding changes the hashes. So you have to keep that file, or pay a notary to store it.</p>
+
+<h3 id="prompts">Prompted actions</h3>
+
+<p>The app can also ask the person to do something, such as turning their head. Banks and ID apps do this too, but nobody else can check the result. Here the prompt comes from the hash and the response is signed, so anyone with the video can check both.</p>
+
+<p>While the person responds, an attacker could cut to a prepared clip, which a longer list than the demo’s 16 actions, or combinations of them, would make harder. Actions can also trip up a live face swap: in published tests, a hand over the face slowed one down <a class="ref">[@challenges]</a>, and some actions made older ones show errors <a class="ref">[@gotcha]</a>.</p>
+
+<figure class="wide" id="act"><!--ACT-->
+<figcaption><b>Figure 8.</b> A hash picks one of 16 actions.</figcaption></figure>
+
+<h3 id="checks">Detection methods</h3>
+
+<p>No single check is proof, but a fake has to be good enough for all of them, because the attacker can’t know which ones will be run. Some look at the person, for example the shape of the face, and others at traces of the camera, such as its sensor noise <a class="ref">[@prnu]</a>.</p>
+
+<figure class="wide" id="catch"><!--CATCH-->
+<figcaption><b>Figure 9.</b> How a score could work, with made-up results.</figcaption></figure>
+
+<p>Tampering offline, after the frames are signed, breaks the hashes. Someone who tampers online, while recording, has to choose between a careful fake, which delays the signatures, and a rushed one, which should leave more mistakes. That’s why the window and the checks should be scored together.</p>
+
+<p>Live face swaps are the hardest case, because they keep the real movement, the shape of the head and the light, and one ran at 20 frames per second on a single GPU <a class="ref">[@luo]</a>. That can be fast enough to fit in the window, so other checks have to catch it. The model generates new pixels for the face, which lack at least part of the camera’s sensor noise. Once the verifier knows a phone’s noise from earlier recordings, it can check whether it’s missing there.</p>
+
+<p>I’ve only tried this on swaps made from finished films of one person and one phone (<a href="https://github.com/jaamesd/alethes/blob/main/examiner/notes/LIVE-SWAPS.md">details</a>), not on live ones, and an attacker who learns a camera’s noise could add it to a fake.</p>
+
+<h3 id="audits">Random audits</h3>
+
+<p>Nobody can run every check on every video, but an auditor can pick a few at random. At one in 20, someone who publishes 50 fakes has a 92% chance that at least one is examined, so all 50 have to be good enough.</p>
+
+<p>Getting caught once also casts doubt on everything else from the same publisher, which can cost a newsroom far more than one fake was worth. So it’s an indicator of good faith to put your name to videos that anyone can check for years. It means less from someone who has no record yet, and so nothing to lose.</p>
+
+<h3 id="market">A market for detectors</h3>
+
+<p>Insurance against forgery could pay for the checking. The buyer would be whoever relies on the video, such as a delivery company, since the person filming often has no reason to pay. They’d pay a small premium and get a payout if the video is proven to be forged, much as title insurance covers home buyers against forged deeds <a class="ref">[@title]</a>.</p>
+
+<figure class="wide" id="trade"><!--TRADE-->
+<figcaption><b>Figure 10.</b> How insurance against forgery could work, with example amounts.</figcaption></figure>
+
+<p>A missed forgery can cost the insurer a payout, so it checks each video first and pays for good detectors. Once a video is insured, though, the insurer would rather not find out that it’s forged, so the policy has to include a bounty for whoever proves it.</p>
+
+<p>Anyone can be a checker and use any detector. They earn the bounty only by proving a forgery, and lose a deposit if an independent arbiter rejects their challenge, so they’d start with suspicious videos and large bounties, and look again when better detectors come out. A large bounty that stays unclaimed for years suggests that the checkers found nothing.</p>
+
+<p>The insurer also has to limit cover for strangers, or someone could order a forgery, insure it and have a friend expose it.</p>
+
+<p>Parts of this already exist: truth warrants, where people back a claim with their own money <a class="ref">[@warrants]</a>, a competition between deepfake detectors <a class="ref">[@bitmind]</a>, and insurance that pays for a forensic report <a class="ref">[@coalition]</a>.</p>
+
+<h2 id="demo">Working demo</h2>
+
+<p>I’ve built two setups, and the code and the protocol are <a href="https://github.com/jaamesd/alethes">on GitHub</a>. One is an iPhone app that you use in front of a mirror, so the front camera films the QR codes and colored light from the phone’s own screen, while the back camera films you by the light of the flash.</p>
+
+<figure class="wide trio" id="f4">
+<div><p class="case">Setup</p><!--V1--></div>
+<div><p class="case">Front camera</p><!--V4--></div>
+<div><p class="case">Back camera</p><!--V5--></div>
+<figcaption><b>Figure 11.</b> The iPhone app in front of a mirror.</figcaption></figure>
+
+<figure class="wide" id="phone"><iframe src="phone/" title="A five-second recording made with the iPhone app, in the viewer: the films of both cameras, the checks and the times" loading="lazy"></iframe>
+<figcaption><b>Figure 12.</b> A recording with the iPhone app, shortened after the checks.</figcaption></figure>
+
+<p>The other is a projector that puts a different part of the pattern on every spot. Because its two cameras see the pattern at an angle, the verifier can also work out the shape of the scene.</p>
+
+<figure class="photo" id="rig"><img src="projector.jpg" width="1210" height="1028" loading="lazy" alt="A black projector on a wooden table, its lens lit blue, with a small black camera mounted on each side. Behind it is a Christmas tree.">
+<figcaption><b>Figure 13.</b> The projector and its two cameras.</figcaption></figure>
+
+<figure class="wide" id="clip"><iframe src="demo/" title="A ten-second recording made with the projector, in the viewer: the films of both cameras, the checks and the times" loading="lazy"></iframe>
+<figcaption><b>Figure 14.</b> A recording with the projector, cropped after the checks.</figcaption></figure>
+
+<p>In these two recordings, made on my own network, the window is typically about 0.05 seconds with the phone and 0.16 with the projector. The verifier doesn’t score it yet and only rejects windows over five seconds, and most of the attacks I’ve tested were simulated. Publishing only part of a recording, black-box checks, publishers’ signatures, paid notaries, the detector market, randomness from satellites, radio beacons and cameras that sign each other’s hashes aren’t built.</p>
+
+<h2 id="options">Implementation options</h2>
+
+<p>Each kind of pattern has a weakness. A QR code holds too much data to guess, but it’s easy to paste into a fake. Colored light falls on the whole scene, but a camera can only tell a few colors apart, and fast flicker is unpleasant. Projected dots fall on the scene too and can change with every frame, but the camera has to see them sharply. Infrared light would avoid the visible flicker, but it needs a camera without an infrared filter, and an attacker could fake only the color picture.</p>
+
+<h3 id="gnss">Randomness from GNSS</h3>
+
+<p>Navigation satellites could supply randomness without a server. GPS, Galileo and probably BeiDou broadcast encrypted signals that nobody can predict without the keys, but anyone can check a raw recording of them by cross-correlating it with one that another receiver made at the same time <a class="ref">[@stanford]</a> <a class="ref">[@psiaki]</a>.</p>
+
+<figure class="wide trio" id="sat">
+<div><!--G1--></div>
+<div><!--G2--></div>
+<div><!--G3--></div>
+<figcaption><b>Figure 15.</b> <span class="wide-only">Left</span><span class="narrow-only">Top</span>: the camera and a reference receiver record the same signals. Middle: the camera hashes them to make the pattern, and saves them with the video. <span class="wide-only">Right</span><span class="narrow-only">Bottom</span>: anyone can compare the two recordings later. The signals are drawn without their noise.</figcaption></figure>
+
+<p>On a fast connection this may not shorten the window, because with small antennas a match needs 0.1 to 1.6 seconds of signal <a class="ref">[@psiaki]</a>. The camera also needs a separate receiver, since phones don’t normally give apps the raw signal, and notaries still have to sign. Galileo has a simpler option, an unpredictable key every 30 seconds that anyone can verify <a class="ref">[@osnma]</a>, but that’s too slow to time single frames.</p>
+
+<h3 id="several">Several cameras, projectors and beacons</h3>
+
+<p>When several cameras film the same event, a fake has to keep every angle consistent within the window. That’s much harder than faking one video, unless one attacker holds all the devices. Cameras next to each other could also shorten the window by signing each other’s hashes within milliseconds, and several projectors that take turns would give a fake more shadows to get right.</p>
+
+<p>A small radio beacon could send all the cameras random values, and at a press conference several organizations could each bring one. The signals don’t reach far, so a match also suggests that the cameras were in the same place <a class="ref">[@amigo]</a>, unless somebody passed the signal on.</p>
+
+<figure class="wide" id="press"><!--PRESS-->
+<figcaption><b>Figure 16.</b> Two projectors, two beacons and four cameras at one event.</figcaption></figure>
+
+<h3 id="light">Modeling light</h3>
+
+<p>Today the verifier only checks that the right pattern arrives and fits the shapes it falls on. If it could also estimate materials, it could predict how skin, cloth or metal should look under that light. This is the option I’d most like to add.</p>
+
+<p class="end">If you find this interesting or would like to help, feel free to <a href="https://signal.me/#eu/XZIwy750g75hoJhM2PLgBJ9LYKzvj6yhI3_ClbmaN6eXEzV9ro5LtbaMKPXav_If">reach out on Signal</a>. I’d also love to see what people are working on in this area.</p>
+
+<h2 class="small">References</h2>
+<ol class="refs"><!--REFS--></ol>
+</article>
+<script src="demo.js"></script>
+</body>
+</html>

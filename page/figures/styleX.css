@@ -1,0 +1,18 @@
+/* People, things and light (people.py), on the kit's variables: ink and paper of a picture are --a-print and --a-pale in both color schemes.
+   Shared drawings are shown through <use>, and a selector can't reach into those copies from .art; hence the plain p- names */
+.art{--p-tone:#c8ceca;--p-sun:#ffc637;--p-teal:#36c0c8;--p-lime:#a9c251}@media (prefers-color-scheme:dark){.art{--p-tone:#b3bab6;--p-sun:#efbb37;--p-teal:#3cb3bc;--p-lime:#9fb64c}}
+.p-i{fill:var(--a-print)}.p-w{fill:var(--a-pale)}.p-t{fill:var(--p-tone)}
+.p-h{fill:url(#k-h)}.p-f{fill:url(#k-f)}.p-r{fill:url(#k-r)}.p-v{fill:url(#k-v)}.p-c{fill:url(#k-c)}
+.p-h2{fill:url(#k-h2)}.p-r2{fill:url(#k-r2)}.p-v2{fill:url(#k-v2)}.p-c2{fill:url(#k-c2)}
+.p-li{stroke:var(--a-print);fill:none}.p-lw{stroke:var(--a-pale);fill:none}
+.p-gink{fill:var(--a-ink)}.p-gpap{fill:var(--a-bg)}.p-gcut{fill:none;stroke:var(--a-bg);stroke-width:1.8}.p-pink{fill:var(--a-print)}.p-ppap{fill:var(--a-pale)}.p-pcut{fill:none;stroke:var(--a-pale);stroke-width:1.8}
+.p-plate{isolation:isolate}.p-wash,.p-wall{mix-blend-mode:multiply}.p-wash{opacity:.68}.p-wall{opacity:.8}
+/* the light of a screen or a lamp: one color, --u, more of it on what is nearest; darken leaves the ink as it is */
+.p-g{fill:var(--a-pale);stroke:var(--a-print);stroke-width:3.4;stroke-linejoin:round;paint-order:stroke}
+.p-o{fill:var(--a-pale);stroke:var(--a-pale);stroke-width:5;stroke-linejoin:round}.p-o2{fill:var(--a-pale);stroke:var(--a-pale);stroke-width:9;stroke-linejoin:round}
+.p-up{fill:var(--u,none)}.p-low{fill:var(--l,none)}.p-u2{fill:var(--h,none)}.p-glow,.p-near{mix-blend-mode:darken}/* --o: how much of the color is left when a flash adds white */.p-glow{opacity:calc(.6*var(--o,1))}.p-near{opacity:calc(.2*var(--o,1))}.p-far{mix-blend-mode:darken;opacity:calc(.14*var(--o,1))}.p-glowhatch{mix-blend-mode:multiply;opacity:calc(.6*var(--o,1))}.p-dim{fill:var(--a-print);mix-blend-mode:multiply}.p-mul{mix-blend-mode:darken}
+.p-edge{fill:none;stroke:var(--a-print);stroke-width:1.1}
+.p-halo{fill:none;stroke:var(--a-pale);stroke-width:5}.p-pin{fill:none;stroke:var(--a-print);stroke-width:1.6}.p-ring{fill:var(--a-pale);stroke:var(--a-print);stroke-width:1.8}.p-ring.p-soft{fill:#a9b3b8}.p-pin.p-soft{stroke:#465766}
+.p-num{fill:var(--a-pale);stroke:var(--a-print);stroke-width:1.2}
+/* in a picture the kit's marks take the print's colors, in the dark too */
+.p-print{--a-ink:var(--a-print);--a-bg:var(--a-pale);--a-soft:#465766;--a-bad:#a0143a;--a-rule:#7d878c}

@@ -1,0 +1,174 @@
+/* D's stock and ink: a serif for reading, a plain sans for figures, captions and controls */
+:root{color-scheme:light dark;--bg:#f7f3ea;--ink:#172637;--soft:#465766;--line:#d5d2c9;--panel:#ece7db;--quiet:#e4dfd2;--link:#14609a;--key:#172637;--r:3px;
+--serif:Georgia,"Noto Serif","Times New Roman",serif;--sans:"Helvetica Neue",Helvetica,Arial,Roboto,sans-serif;--mono:Menlo,Consolas,"Liberation Mono",monospace}
+@media (prefers-color-scheme:dark){
+:root{--bg:#101c28;--ink:#f5f1e8;--soft:#c3ced4;--line:#34434f;--panel:#1b2937;--quiet:#263645;--link:#8cc8f5;--key:#f5f1e8}
+}
+*{box-sizing:border-box}
+html{font-size:clamp(1.03rem,.93rem + .32vw,1.6rem);-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:1rem/1.58 var(--serif)}
+/* one centered column; figures are wider than the text where there is room, their captions line up with it */
+article{--text:40rem;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,var(--text)) minmax(0,1fr);padding:clamp(1.6rem,5vw,4.5rem) clamp(1.1rem,4vw,3rem) 5rem}
+article>*{grid-column:2;min-width:0}
+.cell{container:cell/inline-size;grid-column:1/-1;width:100%;max-width:60rem;justify-self:center}
+nav{display:flex;flex-wrap:wrap;gap:.35rem 1.1rem;font:.86rem/1.4 var(--sans);margin:0 0 2rem;padding:.7rem 0;border-block:1px solid var(--line)}
+nav a{text-decoration:none}
+nav a:hover{text-decoration:underline}
+h1{font-size:clamp(2rem,1.5rem + 2.3vw,3.3rem);line-height:1.06;letter-spacing:-.03em;font-weight:400;margin:0 0 .8rem;text-wrap:balance}
+.by{color:var(--soft);font:.88rem/1.4 var(--sans);margin:0 0 2rem}
+h2{font-size:clamp(1.55rem,1.4rem + .6vw,2rem);line-height:1.15;font-weight:400;letter-spacing:-.02em;margin:4.6rem 0 1.2rem}
+h3{font-weight:400;letter-spacing:-.01em;font-size:1.34rem;line-height:1.25;margin:2.2rem 0 .7rem}
+.end{border-top:1px solid var(--line);margin-top:3.4rem;padding-top:1.5rem}
+h2.small{font-size:1.1rem;border:0;margin:2.4rem 0 .8rem;padding:0}
+p{margin:0 0 1.05rem;text-wrap:pretty;hanging-punctuation:first}
+a{color:var(--link);text-underline-offset:.15em}
+.ref{text-decoration:none;white-space:nowrap}
+:focus-visible{outline:2px solid var(--link);outline-offset:3px;border-radius:2px}
+aside{font:.84rem/1.48 var(--sans);color:var(--soft);border-left:2px solid var(--line);padding-left:.9rem;margin:0 0 1.2rem;align-self:start}
+var{font-style:italic}
+sub,sup{line-height:0;font-size:.72em}
+pre{margin:0 0 1.1rem;padding:.85rem 1rem;background:var(--panel);border-radius:4px;overflow-x:auto;font:.8rem/1.6 var(--mono)}
+figure{margin:1.4rem 0 2.6rem;container-type:inline-size}
+figcaption{font:.86rem/1.5 var(--sans);color:var(--soft);margin-top:.85rem;max-width:40rem;margin-inline:auto}
+iframe{display:block;width:100%;height:58rem;border:0;border-radius:4px}
+.photo img{display:block;width:100%;max-width:40rem;height:auto;margin-inline:auto;border-radius:4px}
+figcaption b{color:var(--ink);font-weight:600}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font:.9rem/1.4 var(--sans)}
+th{font-weight:600;text-align:left;font-size:.84rem;border-top:1.5px solid var(--ink);border-bottom:1px solid var(--ink)}
+th,td{padding:.42rem .9rem .42rem 0;vertical-align:top}
+tbody tr:last-child td{border-bottom:1.5px solid var(--ink)}
+.refs{font-size:.78rem;line-height:1.4;color:var(--soft);padding-left:1.9rem;margin:0}
+.refs li{margin-bottom:.45rem;padding-left:.2rem}
+.refs li::marker{content:"[" counter(list-item) "] ";color:var(--soft)}
+.refs li:target{background:var(--panel)}
+svg{display:block;width:100%;height:auto}
+svg.n{max-width:25rem;margin:0 auto}
+svg.w{display:none}
+@container (min-width:600px){
+svg.w{display:block}
+svg.n{display:none}
+}
+svg text{font:16px var(--sans);fill:var(--ink)}
+svg .sub{font-size:14px;fill:var(--soft)}
+label{display:flex;justify-content:space-between;gap:1rem}
+output{font-variant-numeric:tabular-nums;white-space:nowrap}
+input[type=range]{width:100%;margin:.45rem 0 .6rem;accent-color:var(--key)}
+:nth-child(3)){display:none}
+@container (min-width:32rem){
+:nth-child(3)){display:table-cell}
+}
+article>ul{padding-left:1.15rem;margin:0 0 1.05rem}
+article>ul li{margin-bottom:.5rem}
+.versus td{border-bottom:1px solid var(--line)}
+.versus td:first-child{font-weight:600}
+@container (max-width:599.9px){
+.versus,.versus tbody,.versus tr,.versus td{display:block}
+.versus thead{display:none}
+.versus tr{padding:.7rem 0;border-top:1px solid var(--line)}
+.versus tr:first-child{border-top:1.5px solid var(--ink)}
+.versus td{border:0!important;padding:.1rem 0}
+.versus td[data-h]{display:grid;grid-template-columns:5.6rem 1fr;gap:.6rem}
+.versus td[data-h]::before{content:attr(data-h);color:var(--soft)}
+.versus tr:last-child{border-bottom:1.5px solid var(--ink)}
+}
+figure>svg{overflow:visible}
+p code{font:.86em var(--mono)}
+.trio{display:grid;gap:1.4rem 1.6rem}
+.trio p{font:.9rem/1.4 var(--sans);margin:.5rem 0 0}
+.trio svg{border-radius:4px;overflow:hidden}
+.trio figcaption{margin-top:0}
+@container cell (min-width:600px){
+.trio{grid-template-columns:repeat(3,1fr)}
+.trio figcaption{grid-column:1/-1}
+}
+.tip{cursor:help}
+.tip text{text-decoration:underline dotted;text-decoration-color:var(--soft);text-underline-offset:3px}
+.tip:focus{outline:none}
+.tip:focus-visible .hit0{stroke:var(--link);stroke-width:2}
+#tip{position:absolute;z-index:5;max-width:17rem;padding:.55rem .75rem;border-radius:var(--r);background:var(--ink);color:var(--bg);font:.86rem/1.4 var(--sans);pointer-events:none}
+#tip[hidden]{display:none}
+.defs{position:absolute}
+.quad{display:grid;gap:1.6rem 2.4rem}
+.quad p{font:.9rem/1.4 var(--sans);margin:.5rem 0 0}
+.quad figcaption{margin-top:0}
+@container cell (min-width:640px){
+.quad{grid-template-columns:1fr 1fr}
+.quad figcaption{grid-column:1/-1}
+}
+figcaption{width:100%}
+.quad .case{font-weight:600;color:var(--ink);margin:0 0 .7rem}
+.brand{justify-self:start;display:flex;align-items:center;gap:.65rem;margin:0 0 1rem;color:var(--ink);text-decoration:none;font:400 1.75rem/1 var(--serif);letter-spacing:-.02em}
+.brand svg{width:4rem;height:auto;flex:none}
+nav .sub{display:none}
+h2,h3{scroll-margin-top:1.5rem}
+/* room for a sidebar: it and the article are centered together */
+@media (min-width:1180px){
+article{--side:12.5rem;--logo:9.2rem;--name:calc(var(--logo)*.34);--under:calc(var(--top) + var(--logo)*.88 + var(--name) + 2.2rem);--top:min(clamp(1.6rem,5vw,4.5rem),7vh);--edge:max(1.8rem,calc((100vw - 64rem)/2));padding-left:calc(var(--edge) + var(--side) + 3rem);padding-right:var(--edge)}
+.brand{position:fixed;left:var(--edge);width:var(--side);flex-direction:column;gap:.55rem;top:var(--top);margin:0}
+.brand svg{width:var(--logo)}
+.brand span{font-size:var(--name)}
+nav{position:fixed;left:var(--edge);top:var(--under);width:var(--side);max-height:calc(100vh - var(--under));overflow-y:auto;display:block;margin:0;padding:0 0 2rem;border:0;font-size:.82rem;line-height:1.35}
+nav a{display:block;color:var(--ink);font-weight:600;padding:.28rem .7rem;margin-top:.7rem;position:relative;isolation:isolate}
+nav a:first-child{margin-top:0}
+nav a{padding-block:min(.28rem,.62vh)}
+nav .sub{display:block;color:var(--soft);font-weight:400;margin-top:0;padding-left:1.4rem}
+nav .sub[aria-current]{font-weight:600}
+nav a:hover{text-decoration:none;color:var(--link)}
+nav a[aria-current],nav .sub[aria-current]{color:var(--key);font-weight:600}
+}
+/* Flat fills in the logo's palette, without outlines. Color marks what a figure is about; everything else is neutral */
+svg{isolation:isolate}
+.quad svg{overflow:visible}
+.trio svg{border-radius:0}
+::selection{background:#ffc61a;color:#16191e}
+.by a{margin-right:.5rem}
+/* figures from art/: their type is made for 720 px and up, below that the narrow drawing takes over */
+.cell svg.art.n{display:block;max-width:27rem;margin-inline:auto}
+.cell svg.art.w{display:none}
+.cell svg.art.s{max-width:26rem;margin-inline:auto}
+@container (min-width:720px){
+.cell svg.art.w{display:block}
+.cell svg.art.n{display:none}
+}
+@container cell (max-width:859.9px){
+.trio{grid-template-columns:minmax(0,1fr)!important;justify-items:center}
+.trio>div{width:100%;max-width:26rem}
+}
+.cell svg.art.w,.cell svg.art.n{margin-bottom:1.5rem}
+@container cell (max-width:779.9px){
+.quad{grid-template-columns:minmax(0,1fr)!important}
+}
+
+/* short windows: the whole sidebar still fits */
+@media (min-width:1180px) and (max-height:1180px){
+nav{padding-bottom:.6rem}
+nav a{margin-top:.35rem;padding-block:.2rem}
+}
+@media (min-width:1180px) and (max-height:1110px),(min-width:1800px) and (max-height:1420px){
+article{--top:4.5vh;--logo:min(9.2rem,(95.5vh - 31rem)/1.27)}
+nav{padding-bottom:0}
+nav a{margin-top:.2rem;padding-block:.13rem;line-height:1.28}
+}
+@media (min-width:1180px) and (max-height:885px){
+nav a{margin-top:.15rem;padding-block:.1rem;line-height:1.25}
+}
+@media (min-width:1180px) and (max-height:710px){
+article{--logo:6vh}
+}
+.one>div{max-width:40rem;margin:0 auto}
+.trio .case{font-weight:600;color:var(--ink);margin:0 0 .6rem}
+/* the photo and the postcard stand equally tall, with a plus between them */
+.origin{display:grid;grid-template-columns:minmax(0,1.207fr) auto minmax(0,1.532fr);gap:.5rem 1rem;max-width:48rem;margin-inline:auto} .origin>div{display:contents} .origin>div:first-child>*{grid-column:1} .origin .plus{grid-column:2} .origin>div:not(:first-child)>*{grid-column:3}
+.origin svg,.origin img{display:block;width:100%;height:auto;grid-row:1} .origin .plus{grid-row:1;align-self:center;font:400 3.2rem/1 var(--sans);color:var(--ink)}
+.origin figcaption{grid-column:1/-1;margin-top:.5rem}
+@media (max-width:560px){.origin{display:block} .origin>div{display:block} .origin .plus{display:block;text-align:center;margin:.6rem 0}}
+/* captions say left and right where the pictures stand side by side, top and bottom where they are stacked */
+.narrow-only{display:none}
+@media (max-width:560px){.origin .wide-only{display:none} .origin .narrow-only{display:inline}}
+@container cell (max-width:859.9px){.trio .wide-only{display:none} .trio .narrow-only{display:inline}}
+/* beside the sidebar: one centered column, with the figures reaching a little past the text on both sides */
+@media (min-width:1180px){
+.cell{max-width:48rem}
+article>header{text-align:center;grid-column:1/-1;margin-bottom:1rem}
+}

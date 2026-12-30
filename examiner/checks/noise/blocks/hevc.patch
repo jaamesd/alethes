@@ -1,0 +1,85 @@
+diff --git a/libavcodec/hevc/hevcdec.c b/libavcodec/hevc/hevcdec.c
+index 8a845f5..2bf94d0 100644
+--- a/libavcodec/hevc/hevcdec.c
++++ b/libavcodec/hevc/hevcdec.c
+@@ -38,6 +38,7 @@
+ #include "libavutil/stereo3d.h"
+ #include "libavutil/tdrdi.h"
+ #include "libavutil/timecode.h"
++#include "libavutil/video_enc_params.h"
+ 
+ #include "aom_film_grain.h"
+ #include "bswapdsp.h"
+@@ -2745,6 +2746,18 @@ static void hls_decode_neighbour(HEVCLocalContext *lc,
+     lc->ctb_up_left_flag = ((x_ctb > 0) && (y_ctb > 0)  && (ctb_addr_in_slice-1 >= sps->ctb_width) && (pps->tile_id[ctb_addr_ts] == pps->tile_id[pps->ctb_addr_rs_to_ts[ctb_addr_rs-1 - sps->ctb_width]]));
+ }
+ 
++// a block's luma before the loop filters touch it, kept beside the frame when asked for
++static void keep_unfiltered(const HEVCLayerContext *l, const HEVCSPS *sps, int x, int y, int ctb_size)
++{
++    const AVFrame *f = l->cur_frame->f;
++    const int stride = sps->width << sps->pixel_shift;
++    if (!f->opaque_ref || f->opaque_ref->size < (size_t)stride * sps->height)
++        return;
++    for (int row = y; row < FFMIN(y + ctb_size, sps->height); row++)
++        memcpy(f->opaque_ref->data + (size_t)row * stride + (x << sps->pixel_shift), f->data[0] + row * f->linesize[0] + (x << sps->pixel_shift),
++               FFMIN(ctb_size, sps->width - x) << sps->pixel_shift);
++}
++
+ static int hls_decode_entry(HEVCContext *s, GetBitContext *gb)
+ {
+     HEVCLocalContext *const lc = &s->local_ctx[0];
+@@ -2789,6 +2802,7 @@ static int hls_decode_entry(HEVCContext *s, GetBitContext *gb)
+ 
+         ctb_addr_ts++;
+         ff_hevc_save_states(lc, pps, ctb_addr_ts);
++        keep_unfiltered(l, sps, x_ctb, y_ctb, ctb_size);
+         ff_hevc_hls_filters(lc, l, pps, x_ctb, y_ctb, ctb_size);
+     }
+ 
+@@ -2862,6 +2876,7 @@ static int hls_decode_entry_wpp(AVCodecContext *avctx, void *hevc_lclist,
+ 
+         ff_hevc_save_states(lc, pps, ctb_addr_ts);
+         ff_thread_progress_report(&s->wpp_progress[ctb_row], ++progress);
++        keep_unfiltered(l, sps, x_ctb, y_ctb, ctb_size);
+         ff_hevc_hls_filters(lc, l, pps, x_ctb, y_ctb, ctb_size);
+ 
+         if (!more_data && (x_ctb+ctb_size) < sps->width && ctb_row != s->sh.num_entry_point_offsets) {
+@@ -3333,6 +3348,17 @@ static int hevc_frame_start(HEVCContext *s, HEVCLayerContext *l,
+     if (ret < 0)
+         goto fail;
+ 
++    // the frame may be handed out before its blocks are decoded: the room is made now and filled later
++    if (!s->avctx->hwaccel && s->avctx->export_side_data & AV_CODEC_EXPORT_DATA_VIDEO_ENC_PARAMS) {
++        AVFrame *f = l->cur_frame->f;
++        const HEVCSPS *sps = l->sps;
++        if (!av_video_enc_params_create_side_data(f, AV_VIDEO_ENC_PARAMS_H264, sps->min_cb_width * sps->min_cb_height) ||
++            !(f->opaque_ref = av_buffer_allocz(((size_t)sps->width << sps->pixel_shift) * sps->height))) {
++            ret = AVERROR(ENOMEM);
++            goto fail;
++        }
++    }
++
+     ret = ff_hevc_frame_rps(s, l);
+     if (ret < 0) {
+         av_log(s->avctx, AV_LOG_ERROR, "Error constructing the frame RPS.\n");
+@@ -3523,6 +3549,19 @@ static int hevc_frame_end(HEVCContext *s, HEVCLayerContext *l)
+     }
+     s->sei.picture_hash.is_md5 = 0;
+ 
++    if (!s->avctx->hwaccel && s->avctx->export_side_data & AV_CODEC_EXPORT_DATA_VIDEO_ENC_PARAMS) {
++        // every smallest coding block's quantiser
++        const HEVCSPS *sps = l->sps;
++        const int size = 1 << sps->log2_min_cb_size;
++        AVFrameSideData *sd = av_frame_get_side_data(out->f, AV_FRAME_DATA_VIDEO_ENC_PARAMS);
++        AVVideoEncParams *told = sd ? (AVVideoEncParams *)sd->data : NULL;
++        for (int i = 0; told && i < told->nb_blocks; i++)
++            *av_video_enc_params_block(told, i) = (AVVideoBlockParams) {
++                .src_x = i % sps->min_cb_width * size, .src_y = i / sps->min_cb_width * size, .w = size, .h = size,
++                .delta_qp = FFMAX(l->qp_y_tab[i], 0),
++            };
++    }
++
+     av_log(s->avctx, AV_LOG_DEBUG, "Decoded frame with POC %zu/%d.\n",
+            l - s->layers, s->poc);
+ 

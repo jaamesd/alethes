@@ -1,0 +1,28 @@
+[package]
+name = "alethes-notary"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+anyhow = "1.0.105"
+axum = { version = "0.8.9", features = ["ws"] }
+alethes-core = { version = "0.1.0", path = "../alethes-core" }
+clap = { version = "4.6.10", features = ["derive"] }
+futures-util = "0.3.34"
+hex = "0.4.3"
+native-tls = "0.2"
+rand = "0.10.5"
+rustix = { version = "1.1.7", features = ["fs", "process"] }
+reqwest = { version = "0.13.5", default-features = false, features = ["json", "native-tls", "stream"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+tokio = { version = "1.55.0", features = ["full"] }
+tokio-stream = { version = "0.1.19", features = ["sync"] }
+tokio-tungstenite = { version = "0.29.0", features = ["native-tls"] }
+
+[dev-dependencies]
+tokio = { version = "1.55.0", features = ["full", "test-util"] }
+
+[[bin]]
+name = "alethes-notary"
+path = "src/main.rs"

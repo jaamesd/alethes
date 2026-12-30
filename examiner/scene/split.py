@@ -1,0 +1,44 @@
+"""The instants whose colours no step may learn from: the same for every step and for both cameras, so that a score means what it says.
+Where things are may be learned from them too: matches, depths, outlines, the places of cameras and head."""
+
+import os
+import shutil
+
+import numpy as np
+
+EVERY = 8
+
+
+def kept_out(i, every=EVERY):
+    return np.asarray(i) % every == every // 2 if every else np.zeros(np.shape(i), bool)
+
+
+def heads(w):
+    """The head's places as head.py left them: headmodel.py and track.py go on from there, for the older fit, while the rig is at work"""
+    return next(p for p in (f"{w}/headpose{k}.npz" for k in ("0", "1", "")) if os.path.exists(p))
+
+
+def put_aside(now, first):
+    """Keeps a file before it is written anew. It is never missing meanwhile: another program may be reading it."""
+    if not os.path.exists(first):
+        shutil.copy(now, first + ".part")
+        os.replace(first + ".part", first)
+
+
+def write_anew(now, **what):
+    with open(now + ".part", "wb") as f:
+        np.savez(f, **what)
+    os.replace(now + ".part", now)
+
+
+def hands_shown(i, score, hold_of, holds, every=8, held=()):
+    """For each way of holding the phone, whether the left and the right hand were in view at all: i, score are the instants
+    and the point scores of the pictures of hands; held is "L" or "R" where that hand was followed on the phone, behind which
+    its fingertips never score"""
+    i, may = np.asarray(i), ~kept_out(np.asarray(i), every)
+    clear, of = np.stack([(score[may][:, a : a + 21] > 2.5).sum(1) >= 15 for a in (91, 112)], 1), np.asarray(hold_of)[i[may]]
+    shown = np.array([clear[of == k].sum(0) >= max(3, 0.1 * (of == k).sum()) for k in range(holds)])
+    for k, side in enumerate(held[:holds]):
+        if side:
+            shown[k, "LR".index(side)] = True
+    return shown

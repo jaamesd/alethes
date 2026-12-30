@@ -1,0 +1,138 @@
+"""bodyfit.py and skin.py on a made-up skeleton whose motion is known. .venv-scene/bin/python test_body.py"""
+import os
+import sys
+import tempfile
+
+import numpy as np
+from scipy.spatial.transform import Rotation as Ro
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scene"))
+from bodyfit import MAIN, chain, changed_hands, fit
+from skin import Body
+
+import torch
+
+rng = np.random.default_rng(0)
+n = 60
+# a body at rest, y up, arms out: where each bone begins and which one it hangs on
+at = {"root": (0, 0, 0), "head": (0, 0.62, 0)}
+spine = ["root", "spine05", "spine04", "spine03", "spine02", "spine01", "neck01", "neck02", "neck03", "head"]
+for k, b in enumerate(spine):
+    at[b] = (0, 0.62 * k / 9, 0)
+arm = ["clavicle", "shoulder01", "upperarm01", "upperarm02", "lowerarm01", "lowerarm02", "wrist"]
+for s, g in (("L", 1), ("R", -1)):
+    for k, b in enumerate(arm):
+        at[f"{b}.{s}"] = (g * (0.03 + 0.1 * k), 0.42, 0)
+names = MAIN
+parents = [-1] + [names.index(spine[k - 1]) for k in range(1, 10)]
+for s in "LR":
+    parents += [names.index("spine01")] + [names.index(f"{arm[k - 1]}.{s}") for k in range(1, 7)]
+parents = np.array(parents)
+rest = np.tile(np.eye(4), (len(names), 1, 1))
+rest[:, :3, 3] = [at[b] for b in names]
+
+t = np.arange(n) / 30
+base = Ro.from_euler("yx", np.c_[0.4 * np.sin(2 * t), 0.1 * np.sin(3 * t)]).as_matrix()
+G = np.repeat(base[:, None], len(names), 1)
+for s, g in (("L", 1), ("R", -1)):
+    up, low = Ro.from_euler("zy", np.c_[-g * (1.0 + 0.1 * np.sin(2 * t)), 0 * t]).as_matrix(), Ro.from_euler("yz", np.c_[-g * (1.7 + 0.2 * np.sin(3 * t + g)), 0 * t]).as_matrix()
+    for b in arm[2:4]:
+        G[:, names.index(f"{b}.{s}")] = base @ up
+    for b in arm[4:]:
+        G[:, names.index(f"{b}.{s}")] = base @ up @ low
+root = np.c_[0.1 * np.sin(2 * t), 0 * t, 0.05 * np.cos(2 * t)]
+true = chain(torch.tensor(G), torch.tensor(root), torch.tensor(rest), parents, 1.1).numpy()
+hold = (np.arange(n) >= 30).astype(int)
+wrist = names.index("wrist.R")
+pr = Ro.from_euler("y", 0.5 * np.sin(t)[:, None]).as_matrix()
+pc = true[:, wrist] - np.einsum("nij,j->ni", pr, [0.02, -0.06, 0.01])
+
+K = np.array([[900.0, 0, 360], [0, 900, 640], [0, 0, 1]])
+V, B = dict(R=[], C=[], K=[], i=[], mirror=[]), dict(q=[], conf=[], rot=[], j2d=[])
+for i in range(n):
+    for mirror, far in ((True, 1.1), (False, 0.35)):
+        c = true[i, names.index("spine01" if mirror else "head")] + [0.1, 0.05, far]
+        R = np.array([[1.0, 0, 0], [0, -1, 0], [0, 0, -1]])  # looks back along z, upright
+        y = (true[i] - c) @ R.T
+        uv = y[:, :2] / y[:, 2:] * 900 + [360, 640]
+        noise = 0.12 if mirror else 0.5
+        bad = 1.2 if rng.random() < 0.08 else 0.0  # some pictures are read quite wrongly
+        rot = np.einsum("ij,bjk->bik", R, G[i]) @ Ro.from_rotvec(rng.normal(0, noise + bad, (len(names), 3))).as_matrix()
+        for k, v in dict(R=R, C=c, K=K, i=i, mirror=mirror).items():
+            V[k].append(v)
+        for k, v in dict(q=len(B["q"]), conf=1.0, rot=rot, j2d=uv + rng.normal(0, 8, uv.shape)).items():
+            B[k].append(v)
+V, B = {k: np.array(v) for k, v in V.items()}, {k: np.array(v) for k, v in B.items()}
+B.update(names=np.array(names), parents=parents, rest=rest)
+h = names.index("head")
+headR = G[:, h] @ Ro.from_euler("x", 0.2).as_matrix()
+headC = true[:, h] + np.einsum("nij,j->ni", headR, [0, 0.03, 0.06])
+g2, a2, size, sides = fit(B, V, (headR, headC), (pr, pc, np.ones(n, bool)), hold, steps=600)
+off = 100 * np.linalg.norm(a2 - true, axis=2)
+arms = [k for k, b in enumerate(names) if b.split(".")[0] in arm[3:]]
+print(f"joints off by cm: all {np.median(off):.2f}, arms {np.median(off[:, arms]):.2f}, nine in ten arms {np.percentile(off[:, arms], 90):.2f}; size {size:.3f} of 1.100; held by {sides}")
+assert np.median(off[:, arms]) < 1.5 and np.percentile(off[:, arms], 90) < 4 and set(sides.values()) == {"R"}
+
+# the same with the other model's arms read 9 cm off, and points of hands to put them right: the phone in the right hand, a fifth of the pictures wild
+from bodyfit import holder
+
+far = dict(B, j2d=B["j2d"].copy())
+low = [k for k, b in enumerate(names) if b.split(".")[0] in ("lowerarm01", "lowerarm02", "wrist")]
+far["j2d"][:, low] += [70, 60]
+H = dict(q=[], kp=[], s=[])
+palm = np.array([[0, 0, 0]] + [[0.02 * f - 0.05, -0.02 - 0.02 * k, 0.0] for f in range(5) for k in range(4)])  # 21 points, fixed in the hand
+for q in np.flatnonzero(V["mirror"]):
+    i, kp, sc = V["i"][q], np.zeros((133, 2)), np.zeros(133)
+    look = lambda x: ((x - V["C"][q]) @ V["R"][q].T)[:, :2] / ((x - V["C"][q]) @ V["R"][q].T)[:, 2:] * 900 + [360, 640]
+    for j, s in enumerate("LR"):
+        w_ = names.index(f"wrist.{s}")
+        turned = pr[i] if s == "R" else G[i, w_]  # the holding hand turns with the phone
+        kp[91 + 21 * j : 112 + 21 * j] = look(true[i, w_] + palm @ turned.T)
+        kp[[5 + j, 7 + j, 9 + j]] = look(true[i, [names.index(f"{b}.{s}") for b in ("upperarm01", "lowerarm01", "wrist")]])
+    sc[:] = 4
+    kp += rng.normal(0, 5, kp.shape) + (rng.normal(0, 200, (1, 2)) if rng.random() < 0.2 else 0)
+    for k, v in dict(q=q, kp=kp, s=sc).items():
+        H[k].append(v)
+H = {k: np.array(v) for k, v in H.items()}
+middle = np.array([-0.02, 0.06])
+kept = holder(V, H, (pr, pc, np.ones(n, bool)), hold, 0, middle)
+print("holds it, by the hands' points:", {s: f"{100 * k[1]:.1f} cm loose" for s, k in kept.items()})
+errors = []
+for h_ in (None, H):
+    _, a3, _, held = fit(far, V, (headR, headC), (pr, pc, np.ones(n, bool)), hold, steps=600, hands=h_, middle=middle, say=lambda *x, **y: None)
+    errors.append(np.median(100 * np.linalg.norm(a3 - true, axis=2)[:, low]))
+print(f"lower arms off by cm: {errors[0]:.2f} without the hands' points, {errors[1]:.2f} with them; held by {held}")
+assert min(kept, key=lambda s: kept[s][1]) == "R" and set(held.values()) == {"R"} and errors[1] < 2 and errors[1] < 0.5 * errors[0]
+
+# places on it: to rest and back again
+skin = np.concatenate([rest[k, :3, 3] + rng.normal(0, 0.03, (60, 3)) for k in range(len(names))]) * size
+turn = g2 @ rest[None, :, :3, :3].transpose(0, 1, 3, 2)
+move = a2 - np.einsum("nbij,bj->nbi", turn, rest[:, :3, 3] * size)
+own = np.repeat(np.arange(len(names)), 60)
+with tempfile.TemporaryDirectory() as d:
+    np.savez(d + "/body.npz", turn=turn, move=move, rest=skin, weights=np.c_[np.ones(len(own)), np.zeros(len(own))], bones=np.c_[own, own], faces=np.zeros((0, 3), int), names=np.array(names))
+    b = Body(d + "/body.npz")
+x, _ = b.at(20)
+y, d_ = b.back(x, 20)
+z, _ = b.forth(b.share(b.tree, y)[0], y, 20)
+one = np.array([names[k].startswith(("wrist", "head", "lowerarm02")) for k in own])
+print(f"to rest and back: {1000 * np.median(np.linalg.norm(z - x, axis=1)):.1f} mm; {1000 * np.median(np.linalg.norm(y - skin, axis=1)[one]):.1f} mm from where it was at rest")
+assert np.median(np.linalg.norm(z - x, axis=1)) < 0.004 and np.median(np.linalg.norm(y - skin, axis=1)[one]) < 0.02
+# the phone goes from the left hand to the right half way, and is held by one hand in the other recording
+def held(which):
+    m = 40
+    V_ = dict(R=np.repeat(np.diag([1.0, -1, -1])[None], m, 0), C=np.tile([0, 0, 1.0], (m, 1)), K=np.repeat(K[None], m, 0), i=np.arange(m), mirror=np.ones(m, bool), t=np.arange(m) / 15)
+    kp, sc = np.zeros((m, 133, 2)), np.zeros((m, 133))
+    for k in range(m):
+        for side, a in enumerate((91, 112)):
+            if which[k] == side or k % 7 == 0:  # now and then both are taken for the one that holds it
+                x = np.random.default_rng(k).normal(0, 0.01, (21, 2)) + [0.02, 0.03]
+                kp[k, a : a + 21], sc[k, a : a + 21] = x * [1, -1] * 900 + [360, 640], 4.0
+    return V_, dict(q=np.arange(m), kp=kp, s=sc), (np.repeat(np.eye(3)[None], m, 0), np.zeros((m, 3)), np.ones(m, bool))
+for which, want in ((np.r_[np.zeros(20, int), np.ones(20, int)], [19]), (np.zeros(40, int), []), (np.r_[np.zeros(12, int), np.ones(14, int), np.zeros(14, int)], [11, 25]), (np.r_[np.zeros(20, int), np.ones(2, int), np.zeros(18, int)], [])):
+    V_, H_, ph = held(which)
+    w_ = changed_hands(np.zeros(40, int), V_, H_, ph, np.zeros(2))
+    print("ways of holding", w_.max() + 1, "changed at", np.flatnonzero(np.diff(w_)))
+    got = np.flatnonzero(np.diff(w_)).tolist()
+    assert len(got) == len(want) and all(abs(x - y) <= 1 for x, y in zip(got, want))
+print("ok")

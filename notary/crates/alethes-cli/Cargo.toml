@@ -1,0 +1,25 @@
+[package]
+name = "alethes-cli"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+anyhow = "1.0.105"
+alethes-core = { version = "0.1.0", path = "../alethes-core" }
+clap = { version = "4.6.10", features = ["derive"] }
+futures-util = "0.3.34"
+hex = "0.4.3"
+native-tls = "0.2"
+rand = "0.10.5"
+reqwest = { version = "0.13.5", default-features = false, features = ["json", "native-tls", "stream"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+tokio = { version = "1.55.0", features = ["full"] }
+tokio-tungstenite = { version = "0.29.0", features = ["native-tls"] }
+
+[dev-dependencies]
+alethes-notary = { version = "0.1.0", path = "../alethes-notary" }
+
+[[bin]]
+name = "alethes"
+path = "src/main.rs"

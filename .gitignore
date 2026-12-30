@@ -1,0 +1,20 @@
+# built
+target/
+build/
+.build/
+out/
+DerivedData/
+*.xcodeproj
+Package.resolved
+__pycache__/
+.venv*
+node_modules/
+# recordings, notary logs, downloaded code and models
+work
+data/
+!page/data/
+!examiner/tests/data/
+models
+third_party
+.DS_Store
+.made
