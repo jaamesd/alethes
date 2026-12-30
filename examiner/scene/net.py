@@ -182,13 +182,18 @@ def bind(x):  # the nodes that carry each piece, by where it is at the reference
 hold = bind(Pe["means"][:nP])
 LARGE = .02 if WHOLE is not None else .014
 class Held:  # a learned person has its form already: the pictures may move its pieces a little, and may not thin it out
-    def __init__(s): s.x, s.size, s.solid = Pe["means"][:nP].detach().clone(), Pe["log_scales"][:nP].detach().clone(), Pe["logit_opac"][:nP].detach().clone(); s.far, s.tint = X(np.where(WHOLE["head"] > .5, .006, .004))[:, None], X(np.where(WHOLE["head"] > .5, 1., .12))[:, None]
+    def __init__(s): s.x, s.size, s.solid = Pe["means"][:nP].detach().clone(), Pe["log_scales"][:nP].detach().clone(), Pe["logit_opac"][:nP].detach().clone(); s.far, s.tint = X(np.where(WHOLE["head"] > .5, .006, .004))[:, None], X(np.where(WHOLE["head"] > .5, 1., .12))[:, None]; s.dark = X(s.shade(s.x))[:, None]
+
+    @staticmethod
+    def shade(x):  # how much darker than its form a piece may get: a watch may be black, but what is dark on a finger is the phone or the gap behind it
+        if BODY is None: return np.full(len(x), .6)
+        return .6 - .5 * BODY.share(BODY.tree, x.cpu().numpy().astype(float))[0][:, [q.startswith(("finger", "metacarpal")) for q in BODY.names]].sum(1)
 
     @torch.no_grad()
     def __call__(s):
         d = Pe["means"][:nP] - s.x; Pe["means"][:nP] = s.x + d * (s.far / d.norm(dim=1, keepdim=True).clamp_min(1e-9)).clamp(max=1)
         Pe["log_scales"][:nP] = torch.minimum(torch.maximum(Pe["log_scales"][:nP], s.size - .7), s.size + .4); Pe["logit_opac"][:nP] = torch.maximum(Pe["logit_opac"][:nP], s.solid - 1.5)
-        if TEACH is not None and TEACH.learned: Pe["sh"][:nP, 0] = (tinted(Pe["sh"][:nP, 0] * C0 + .5, TEACH.G["sh"][:, 0] * C0 + .5, s.tint) - .5) / C0
+        if TEACH is not None and TEACH.learned: Pe["sh"][:nP, 0] = (tinted(Pe["sh"][:nP, 0] * C0 + .5, TEACH.G["sh"][:, 0] * C0 + .5, s.tint, s.dark) - .5) / C0
 HELD = Held() if WHOLE is not None else None
 def moved(x, q, hold, i):
     c = node[hold]; d = x[:, None] - c; w_ = torch.exp(-(d ** 2).sum(-1) / (2 * rad[hold].exp() ** 2)) + 1e-6; w_ = w_ / w_.sum(1, keepdim=True); Q = unit(nq[i])[hold]; T = nx[i][hold]
