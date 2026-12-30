@@ -7,7 +7,7 @@ import numpy as np
 from scipy.spatial.transform import Rotation as Ro
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scene"))
-from bodyfit import MAIN, chain, changed_hands, fit
+from bodyfit import MAIN, before_it, chain, changed_hands, fit
 from skin import Body
 
 import torch
@@ -119,6 +119,69 @@ for d_ in (None, deep):
     wrong.append(np.median(100 * np.abs(a4 - true)[:, wl, 2]))
 print(f"free wrist's distance off by cm: {wrong[0]:.1f} as guessed, {wrong[1]:.1f} with learned depth")
 assert wrong[1] < 4 and wrong[1] < 0.5 * wrong[0]
+
+# a hand behind the phone, its fingers read as bent to the front of the screen: a picture from the front cannot tell, but it says that they are hidden
+from bodyfit import FINGERS
+
+def side_of(near, far, points=slice(None)):
+    """before_it() of made-up votes on a hand's points, one row per picture, taken from either side of the phone"""
+    shows = np.array([*near, *far], float)
+    n, K = len(shows), np.array([[500.0, 0, 360], [0, 500, 640], [0, 0, 1]])
+    z = np.r_[np.full(len(near), -1.0), np.ones(len(far))]
+    views = dict(i=np.zeros(n, int), mirror=np.ones(n, bool), K=np.tile(K, (n, 1, 1)), C=np.c_[z * 0, z * 0, z], R=np.array([np.diag([1.0, k, k]) for k in -z]))
+    votes = np.zeros((n, 133))
+    votes[:, 91:112] = shows
+    hands = dict(q=np.arange(n), kp=np.tile([360.0, 640], (n, 133, 1)), s=np.full((n, 133), 5.0), shows=votes)
+    return before_it(views, hands, (np.eye(3)[None], np.zeros((1, 3)), np.array([True])), np.zeros(1, int), 0, 0, np.zeros(2), points)
+
+
+vote = lambda rows, **at: [[at.get(f"p{k}", [0] * rows)[r] for k in range(21)] for r in range(rows)]
+t, near = side_of(vote(5, p0=[1] * 5), vote(4, p0=[1] * 4, p1=[1] * 4))
+assert near == -1 and t[0] == 1, "five pictures that agree on one point beat four that tell of two"
+t, near = side_of(vote(11, p0=[-1] * 11), vote(5, p0=[1, 1, 1, -1, -1], p1=[1, 1, 1, -1, -1]))
+assert near == -1 and t[0] == -1, "votes that are split settle nothing"
+t, near = side_of(vote(5, p0=[1] * 5), vote(6, p4=[1] * 6, p8=[1] * 6), [0, 1, 2])
+assert near == -1 and t[0] == 1, "points nobody asks for do not count"
+print("ok  the side of the phone that settles more")
+
+
+fingers = [f"{b}.{s}" for s in "LR" for b in FINGERS]
+more, up_ = names + fingers, list(parents)
+for b in fingers:
+    f, k, s = int(b[6]), int(b[8]), b[-1]
+    up_.append(more.index(f"finger{f}-{k - 1}.{s}" if k > 1 else f"wrist.{s}"))
+rest2, G2 = np.tile(np.eye(4), (len(more), 1, 1)), np.repeat(base[:, None], len(more), 1)
+rest2[: len(names)], G2[:, : len(names)] = rest, G
+G2[:, wrist] = pr
+for b in fingers:
+    f, k = int(b[6]), int(b[8])
+    j = more.index(b)
+    rest2[j, :3, 3] = rest2[names.index(f"wrist.{b[-1]}"), :3, 3] + [0.02 * f - 0.09, 0.03 + 0.025 * k, 0]
+    G2[:, j] = G2[:, names.index(f"wrist.{b[-1]}")]
+true2 = chain(torch.tensor(G2), torch.tensor(root), torch.tensor(rest2), np.array(up_), 1.0).numpy()
+pc2 = true2[:, wrist] - np.einsum("nij,j->ni", pr, [0.02, -0.06, -0.02])
+B2, H2 = dict(q=[], conf=[], rot=[], j2d=[]), dict(q=[], kp=[], s=[], shows=[])
+for q in range(len(V["i"])):
+    i, R, C = V["i"][q], V["R"][q], V["C"][q]
+    see = lambda x: ((x - C) @ R.T)[:, :2] / ((x - C) @ R.T)[:, 2:] * 900 + [360, 640]
+    read = G2[i].copy()
+    read[len(names) :] = read[len(names) :] @ Ro.from_euler("x", 0.6).as_matrix()
+    for k, v in dict(q=q, conf=1.0, rot=np.einsum("ij,bjk->bik", R, read), j2d=see(true2[i]) + rng.normal(0, 4, (len(more), 2))).items():
+        B2[k].append(v)
+    if V["mirror"][q]:
+        kp, sc = np.zeros((133, 2)), np.zeros(133)
+        for j, s in enumerate("LR"):
+            kp[[5 + j, 7 + j, 9 + j, 91 + 21 * j]] = see(true2[i, [names.index(f"{b}.{s}") for b in ("upperarm01", "lowerarm01", "wrist", "wrist")]])
+            kp[[91 + 21 * j + k for k in FINGERS.values()]] = see(true2[i, [more.index(f"{b}.{s}") for b in FINGERS]])
+            sc[[5 + j, 7 + j, 9 + j, 91 + 21 * j, *(91 + 21 * j + k for k in FINGERS.values())]] = 2.4  # seen, not clearly
+        for k, v in dict(q=q, kp=kp + rng.normal(0, 3, kp.shape), s=sc, shows=-np.ones(133)).items():
+            H2[k].append(v)
+B2, H2 = {k: np.array(v) for k, v in B2.items()} | dict(names=np.array(more), parents=np.array(up_), rest=rest2), {k: np.array(v) for k, v in H2.items()}
+_, a5, _, held2 = fit(B2, V, (headR, true2[:, h] + np.einsum("nij,j->ni", headR, [0, 0.03, 0.06])), (pr, pc2, np.ones(n, bool)), 0 * hold, steps=600, hands=H2, middle=middle, say=lambda *x, **y: None)
+on_it = np.einsum("nji,nbj->nbi", pr, a5[:, [more.index(f"{b}.R") for b in FINGERS]] - pc2[:, None])
+over = (np.abs(on_it[..., :2] - middle) < [0.0358, 0.0738]).all(2)
+print(f"a hidden hand: {int(over.sum())} joints over the phone, {(on_it[..., 2][over] > 0).mean():.2f} of them before the screen, the worst tenth at {1000 * np.percentile(on_it[..., 2][over], 90):.0f} mm; held by {held2}")
+assert over.sum() > 200 and held2 == {0: "R"} and np.percentile(on_it[..., 2][over], 90) < -0.012
 
 # places on it: to rest and back again
 skin = np.concatenate([rest[k, :3, 3] + rng.normal(0, 0.03, (60, 3)) for k in range(len(names))]) * size

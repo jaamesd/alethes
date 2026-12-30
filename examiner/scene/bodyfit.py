@@ -57,9 +57,9 @@ HALF, THICK, SKIN = (0.0358, 0.0738), 0.0078, 0.008  # metres: the phone from it
 WRAP = 0.045  # metres a finger of the hand that holds the phone may stand off it, on either side
 
 
-def before_it(V, hands, phone, hold, h, side, middle):
+def before_it(V, hands, phone, hold, h, side, middle, points=slice(None)):
     """Which of a hand's points lie on the near side of the phone, and which behind it, by whether they are seen where it is: (21 of 1, -1, or 0 for
-    untold; the side the phone is seen from, 1 where its cameras' lenses look out)"""
+    untold; the side the phone is seen from, 1 where its cameras' lenses look out). `points`: the ones the caller has use for"""
     R, C, known = phone
     told = [np.zeros((0, 21))] * 2
     for q, kp, s, shows in zip(hands["q"], hands["kp"], hands["s"], hands["shows"]):
@@ -72,12 +72,15 @@ def before_it(V, hands, phone, hold, h, side, middle):
         with np.errstate(divide="ignore", invalid="ignore"):
             x = eye[:2] - ray[:, :2] * (eye[2] / ray[:, 2])[:, None]
         on = (np.abs(x - middle) < np.array(HALF) - 0.004).all(1) & (s[p] > 2)
-        told[int(eye[2] > 0)] = np.r_[told[int(eye[2] > 0)], np.where(on, np.where(shows[p], 1.0, -1.0), 0)[None]]
-    out = int(len(told[1]) > len(told[0]))
-    t = told[out]
-    many = (t != 0).sum(0)
-    mean = t.sum(0) / np.maximum(many, 1)
-    return np.where(many >= 5, np.sign(mean) * (np.abs(mean) > 0.4), 0.0), 2 * out - 1
+        told[int(eye[2] > 0)] = np.r_[told[int(eye[2] > 0)], np.where(on, shows[p], 0)[None]]
+    judged = []
+    for t in told:
+        many = (t != 0).sum(0)
+        mean = t.sum(0) / np.maximum(many, 1)
+        judged.append(np.where(many >= 5, np.sign(mean) * (np.abs(mean) > 0.4), 0.0))
+    worth = [((j[points] != 0).sum(), (t[:, points] != 0).sum()) for j, t in zip(judged, told)]  # the side that settles more points, then the one that says more
+    out = int(worth[1] > worth[0])
+    return judged[out], 2 * out - 1
 
 
 def visible(hands, side):
@@ -260,8 +263,9 @@ def fit(B, V, head, phone, hold, eyes=None, steps=700, say=print, hands=None, mi
     if hands is not None and "shows" in hands:
         for h in there:
             low[h, 1:], high[h, 1:] = -THICK - WRAP, WRAP
-            t, near = before_it(V, hands, phone, hold, h, "LR".index(sides[h]), np.array(middle))
-            t = t[[0] + [FINGERS[b] for b in part[1:]]] * near
+            points = [0] + [FINGERS[b] for b in part[1:]]
+            t, near = before_it(V, hands, phone, hold, h, "LR".index(sides[h]), np.array(middle), points)
+            t = t[points] * near
             low[h, t > 0], high[h, t < 0] = SKIN, -THICK - SKIN  # and no farther than that on the other side
             say(f"hold {h}: the phone is seen from its {'front' if near > 0 else 'far'} side; of the hand's points {int((t * near > 0).sum())} lie on it, {int((t * near < 0).sum())} behind")
             grip[h, :, 2] = torch.maximum(torch.minimum(grip[h, :, 2], high[h]), low[h])
@@ -365,7 +369,7 @@ def fit(B, V, head, phone, hold, eyes=None, steps=700, say=print, hands=None, mi
         up = torch.einsum("nji,nbj->nbi", pr, at[torch.arange(n)[:, None], hand] - pc[:, None])[..., 2]
         th_ = torch.tensor(hold)
         v = (torch.relu(low[th_] - up) + torch.relu(up - high[th_])) / 0.004
-        gp = gp + 0.5 * (torch.where(v < 5, v**2, 10 * v - 25).mean(1) * use_grip * filmed).mean()
+        gp = gp + 3 * (torch.where(v < 5, v**2, 10 * v - 25).mean(1) * use_grip).mean()  # a finger does not pass through the phone, filmed or not
         L_, R_, low_, top_ = (at[:, b] for b in chest)
         front = torch.nn.functional.normalize(torch.linalg.cross(L_ - R_, top_ - low_), dim=1)
         front = front * torch.sign((front * (look.mean(1) - at[:, hb])).sum(1, keepdim=True)).detach() if eyes is not None else front
@@ -458,11 +462,16 @@ if __name__ == "__main__":
         ok = ~kept_out(V["i"][hands["q"]])
         hands = {k: v[ok] for k, v in hands.items()}
         hands = inside(hands, V["edge"][hands["q"]] if "edge" in V else None)
-        shows = []  # whether the person is seen at each point: over the phone, only what lies on it is
+        shows = []  # whether the person is seen at each point, 1 or -1: over the phone, only what lies on it is. 0 where no picture could tell
         for q, kp in zip(hands["q"], hands["kp"]):
             u, v = np.round(kp).astype(int).clip(0, [719, 1279]).T
             at_ = [cv2.imread(f"{src}/{k}/{V['name'][q]}.png", 0) for k in ("person", "use")]
-            shows.append((at_[0][v, u] > 127) & (at_[1][v, u] > 127))
+            told = np.full(len(kp), os.path.exists(f"{w}/parts/{V['name'][q]}.png"))  # without its parts named, all that lies over the phone was left out
+            if len(P["led"]) and "b" in P["cams"] and str(V["name"][q])[0] == "b":
+                j, i = list(P["cams"]).index("b"), int(V["i"][q])
+                x = V["K"][q] @ (V["R"][q] @ (P["C"][j, i] + P["R"][j, i] @ P["led"] - V["C"][q]))
+                told &= ~(np.hypot(*(kp - x[:2] / x[2]).T) < 70)  # nor does the light show what lies about it
+            shows.append(np.where((at_[0][v, u] > 127) & (at_[1][v, u] > 127), 1.0, -1.0) * told)
         hands["shows"] = np.array(shows)
     hp = np.load(heads(w))
     mark = dict(zip(hp["use"].tolist(), hp["X"] * float(hp["width"])))

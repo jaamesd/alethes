@@ -18,26 +18,31 @@ def zooms(T, P, side, cams):
     return out
 
 
-def on_lens(pictures, flat=0.02, steady=0.006, same=0.85, least=0.004):
+def on_lens(pictures, flat=0.02, steady=0.006, same=0.85, least=0.004, sharp=2.8):
     """What sits on the lens, a finger mostly: True there, or None. It never gets sharp, and its soft rim stays where it is whatever goes past.
-    A plain ceiling is as flat, but has no rim that stays. How far it goes is told by its shading, which always runs the same way."""
+    A plain ceiling is as flat, but has no rim that stays; a plain shirt has one, at its collar, but one that gets sharp. How far it goes is told by its shading, which always runs the same way."""
     w, h = 90, 160
     small = lambda q: cv2.resize(q, (w, h), interpolation=cv2.INTER_AREA)
     slope = lambda q: [small(cv2.Sobel(q, cv2.CV_32F, *k)) for k in ((1, 0), (0, 1))]
-    G, U = [], []
-    for x in pictures:
+    steep = lambda q, s: (lambda b: np.hypot(cv2.Sobel(b, cv2.CV_32F, 1, 0), cv2.Sobel(b, cv2.CV_32F, 0, 1)) / 8)(cv2.GaussianBlur(q, (0, 0), s))
+    G, U, fine = [], [], []
+    for n, x in enumerate(pictures):
         H, W = x.shape[:2]
         l = cv2.resize(x, (4 * w, 4 * h), interpolation=cv2.INTER_AREA).astype(np.float32).mean(2)
         s = cv2.GaussianBlur(l, (0, 0), 1.5)
         G.append(small(np.hypot(cv2.Sobel(s, cv2.CV_32F, 1, 0), cv2.Sobel(s, cv2.CV_32F, 0, 1)) / 8 / (s + 12)))
         u = np.stack(slope(cv2.GaussianBlur(np.log(l + 12), (0, 0), 6)))
         U.append(u / np.maximum(np.linalg.norm(u, axis=0), 1e-9))
+        if n % 3 == 0:  # how sharp each place is beside the broad change of light over it
+            v = np.log(l + 12)
+            fine.append(steep(v, 1.5) / (steep(v, 6) + 0.004))
     if len(G) < 30:
         return None
     square = lambda k: np.ones((k, k), np.uint8)
     plain = cv2.dilate(np.percentile(G, 90, axis=0), square(3)) < flat
     stays = cv2.dilate(np.percentile(G, 15, axis=0), square(9)) > steady
     oneway = np.linalg.norm(np.mean(U, 0), axis=0) > same
+    fine = cv2.dilate(np.percentile(fine, 90, axis=0).astype(np.float32), square(9))  # at its sharpest thereabouts: the rim is not found to the pixel
     many, label = cv2.connectedComponents(cv2.morphologyEx(plain.astype(np.uint8), cv2.MORPH_OPEN, square(3)))
     out = np.zeros((h, w), bool)
     for k in range(1, many):
@@ -45,6 +50,9 @@ def on_lens(pictures, flat=0.02, steady=0.006, same=0.85, least=0.004):
         sides = [q.any() for q in (part[-1], part[0], part[:, -1], part[:, 0])]
         around = (cv2.dilate(part.astype(np.uint8), square(3)) > 0) & ~part
         if part.mean() < least or not any(sides) or around.sum() < 6 or stays[around].mean() < 0.7:
+            continue
+        near = (cv2.dilate(part.astype(np.uint8), square(5)) > 0) & ~part
+        if np.percentile(fine[cv2.resize(near.astype(np.uint8), (4 * w, 4 * h), interpolation=cv2.INTER_NEAREST) > 0], 75) > sharp:
             continue
         _, rims = cv2.connectedComponents((oneway | part).astype(np.uint8))
         whole = np.isin(rims, np.unique(rims[part]))

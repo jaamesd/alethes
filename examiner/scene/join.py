@@ -32,7 +32,7 @@ def join(old, new, head, body, room="fit", back=None):
     (a, ab), (b, bb) = old, new
     assert len(a["t"]) == len(b["t"]) and abs(a["unit_m"] - b["unit_m"]) < 1e-3
     (ra, pa, _), (rb, pb, paths) = split(*old), split(*new)
-    s = {k: v for k, v in a.items() if k != "arm"} | dict(nodes=b["nodes"], light_body=b["light_person"], person_seen=b["person_seen"], joined=True)
+    s = {k: v for k, v in a.items() if k != "arm"} | dict(nodes=b["nodes"], light_body=b["light_person"], person_seen=b["person_seen"], joined=True, **({"whole": True} if b.get("whole") else {}))
     if "arm" in a:
         s["towards"] = a["arm"]["of"]  # which side of the phone lights the head
     if room == "net":
@@ -43,7 +43,7 @@ def join(old, new, head, body, room="fit", back=None):
     if back is not None and back.any():
         s["body"] |= dict(count=int(body.sum() + back.sum()), back=int(back.sum()))  # they come last
     # each number is of its own fit's kept-out frames; the joined scene has none of its own
-    s["held_out_db"] = dict(room=(b if room == "net" else a)["held_out_db"]["room"], person=min(a["held_out_db"]["person"], b["held_out_db"]["person"]))
+    s["held_out_db"] = dict(room=(b if room == "net" else a)["held_out_db"]["room"], person=min(f["held_out_db"]["person"] for f, of in ((a, head), (b, body)) if of.any() or not head.any() and not body.any()))
     data = ra.tobytes() + pa[head].tobytes() + pb[body].tobytes() + (b"" if back is None else pb[back].tobytes())
     return s, data + b"\0" * (len(data) % 2) + paths
 
@@ -73,7 +73,7 @@ def choose(w, old, new):
     from skin import Body
 
     (a, ab), (b, bb) = old, new
-    if not os.path.exists(w + "/views/body.npz"):  # no bones to part them by: the new person whole
+    if b.get("whole") or not os.path.exists(w + "/views/body.npz"):  # with a head of its own, or no bones to part them by: the new person whole
         return np.zeros(a["person"]["count"], bool), np.ones(b["person"]["count"], bool)
     B, T, f0 = Body(w + "/views/body.npz"), np.array(b["nodes"]["times"]), a["unit_m"]
     of = np.array([n.startswith(OF_HEAD) for n in B.names])
@@ -525,7 +525,7 @@ if __name__ == "__main__":
             two.append((json.load(j), b.read()))
     head, body = choose(w, *two)
     s, data = join(*two, head, body, room, backing(w, *two, head, body) if head.any() else None)
-    if room == "fit" and s["body"]["size"] == 20 and os.path.exists(w + "/views/body.npz"):
+    if room == "fit" and not two[1][0].get("whole") and s["body"]["size"] == 20 and os.path.exists(w + "/views/body.npz"):
         from skin import Body
 
         B, n = Body(w + "/views/body.npz"), s["body"]["count"] - s["body"].get("back", 0)

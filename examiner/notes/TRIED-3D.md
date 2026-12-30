@@ -805,3 +805,52 @@ The page drew the room in the glass dark and hazy in one clip. Neither the light
 The person got darker by accident before: the smear lay over them too. Their light had been measured on the head alone; the body, which the phone shades, now has its own.
 
 Light with a free shift cost the bright room 0.8 dB, because the page clips dark pieces one by one; the shift is held near nothing.
+
+## A whole person, instead of patches
+
+From the front the person looked right, and from the side torn: gaps, flecks of hair, stumps for hands. What no picture shows cannot be fitted, and filling it in from beside left flat skin. `pick`, `person`, `drawface`,
+`facemarks` and `dress` now start the body from a whole person that LHM++ makes of up to 15 pictures of the clip, and `net.py` fits that one to the film.
+
+| dB, frames kept out, person, one clip | rear, direct | rear, in the glass | front, direct | front, in the glass | drawn |
+|---|---|---|---|---|---|
+| from the pictures alone | 21.2 | 24.2 | 23.2 | 22.9 | 0.97 |
+| whole person, pieces free, 6000 steps | 21.2 | 24.3 | 23.0 | 23.8 | 0.97 |
+| whole person, pieces held, 2500 steps | 21.7 | 22.9 | 23.1 | 22.6 | 0.98 |
+
+- **The scores do not see it.** They are of the phone's own cameras. Each kept-out frame gets 50 steps on its own camera and light first. The free pieces score best and fray when seen from the side, so they are held: 4 mm, 6 on the head.
+- **Skin on the shirt.** Pieces of the shirt behind an arm that lay a little off took its colour. The body keeps near its learned colour now, once that has the film's light: over patches of 12 cm, and one light for each whole hand. Over 3 cm fingers came out in the colour of what they were held before. A colour may be 0.12 lighter or darker than learned but only a fifth of that off in hue: at 0.07 in each of red, green and blue a quarter of the pieces near the wrist had turned the shirt's orange.
+- **Dropped on the way to the page.** `netexport.py` left out what no picture had been taken towards, which is what the learned person is for, and moved fingers by up to 5 cm onto the phone. Neither is done to a whole person.
+- **Cutting a piece in four** drew it 33 to 76 % off what it was, depending on how solid. Wider parts with less in each are 16 to 23 % off for all but the most solid.
+- **A bare chest** gets no learned person: no model makes up an unclothed body, and the pictures alone make it, as before. Nor does one that cannot be told. Told by the colour of face and chest: 0.05 to 0.08 apart when bare, 0.20 to 0.48 in a shirt, limit 0.13, which every camera has to meet that got a tenth or more of the light the other got from it: one that saw a green shirt in deep shade had it 0.06 from the face. The model that names body parts is no help, it calls nine bare chests in ten clothed. What `join.py` closes on a trunk, bare or not, are gaps up to 7 cm from filmed skin, in the colours beside them. Learned head and arms on a filmed trunk covered 0.81 of the person, where 0.98 is usual.
+
+## A shirt taken for a finger on the lens
+
+A plain shirt has a flat inside and a rim that stays, as a finger on the lens has, and up to 18 % of the picture was thrown away. A finger is never sharp. How sharp the rim is beside the broad change of light over it: 1.1 to 1.3 for
+three fingers, 2.4 for a drawn one, 3.3 and more for two shirts, 3.4 for a hard edge; limit 2.8. Measured on the rim as found, to a cell of 8 pixels, the same edge passed or not by where it lay: 0.6 or 2.6. It is taken at its sharpest within 4 of those quarter cells now.
+
+## A mirror 7 cm away
+
+A phone held still for five seconds before a mirror that fills the rear picture: the front camera has the face, the rear one its image, no code is ever in view and no point of the room is seen both ways. Nothing told how far the
+glass is, and the solve put it at 6.5 cm; the room then had no pieces and the head's fit ended in no number. Two things tell it now.
+
+- **The face** (`byface.py`): half way between it and its image stands the glass. On six clips where the codes or the room tell the distance it is off by 0.3, 0.8, 0.9, 1.5, 1.9 and 3.3 cm. In that one it says 18. It is given a tenth of the distance as leeway, so the codes outweigh it, and it confirms a mirror when the image lies within 12 % of its place: 2 to 8 % where the solve was right, 21 % where it was wrong.
+- **The light beside the lens** has a fixed place on the phone. Let free, it came out at 17 to 18 mm across in three clips, and at 8 in this one, since light and glass can be moved together. It is held now, and the focal length kept nearer to what the phone tells.
+
+That clip has its glass at 17 cm. The others kept theirs, with the same errors in pixels.
+
+## Fingers before the screen they are behind
+
+The codes on the screen say which parts of the holding hand it hides, and the skeleton was told so, but gently, and only where a clear picture showed the hand. In one clip half of the joints over the phone lay before the screen,
+by up to 37 mm. Six times as strong and at all times, none do: 0.7 mm off at the middle and 3.1 at the worst tenth. The other joints are 0.1 cm further off in the pictures for it, the arms 0.2.
+
+A learned finger is thicker than the 8 mm the skeleton allows for, so with every joint behind the screen up to 5 mm of fingertip still came through it. On the way to the page such pieces go back to the phone's surface, where a real
+fingertip flattens too: 261 of 222,000 pieces, by 5.9 mm mostly. Counted are the instants at which a piece is over the phone, in every way of holding it, and after a move it is looked at again: on the page it goes with the nodes nearest to its new place. A hidden point now counts as behind only where a picture could have told: with the parts of the hand named, and away from the glare of the LED.
+
+**Pieces cut in four: the head's once, instead of all of them and the head's twice.** 22.85 and 21.29 dB against 22.82 and 21.35, 127,000 pieces instead of 302,000, a file of 4.6 MB instead of 7.3, and the fit takes less than half the time. From the side the cheek is a
+little coarser, the nose a little clearer, shirt and arms the same.
+
+**A black watch as a brown patch.** What keeps skin from taking the shirt's colour held it also from going dark. Darker keeps the hue, so 0.6 is allowed instead of 0.12: 22.85 to 23.89 dB in the glass, and a watch where the patch was. A few dark specks
+at the edges of fingers came with it.
+
+**A finger on the lens, the check left as it is.** The sharpness of a rim is told less surely the weaker its contrast. A smaller constant made that even, and at once put a soft fingertip (3.13) beside a weak hard edge (3.09). As it is they stand at 2.59 and 2.70.
+A weak edge that keeps its place in every picture of a hand-held film was not met in any recording.

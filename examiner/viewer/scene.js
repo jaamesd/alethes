@@ -104,7 +104,7 @@ const BLUR = 256, CUT = 2.2; // face widths before the mirror that go
 const MIST_VERTEX = `#version 300 es
 in vec2 corner; out vec2 at; void main() { at = corner * .5 + .5; gl_Position = vec4(corner, 0, 1); }`;
 const MIST_FRAGMENT = `#version 300 es
-precision highp float; in vec2 at; out vec4 o; uniform sampler2D room;
+precision highp float; in vec2 at; out vec4 o; uniform sampler2D room; uniform vec3 usual;
 vec4 soft(float l) {
   float d = .5 * exp2(l) / ${BLUR}.; vec4 s = vec4(0);
   for (int x = -1; x < 2; x++) for (int y = -1; y < 2; y++) s += textureLod(room, at + d * vec2(x, y), l) * float((2 - abs(x)) * (2 - abs(y)));
@@ -114,6 +114,7 @@ void main() {
   vec4 c = vec4(0);
   // from the wall round it: closer by, a thin dark rail would colour the whole gap
   for (float l = 6.; l < 9.; l++) c += soft(l) * (1. - c.a);
+  c += vec4(usual, 1) * .03 * (1. - min(1., c.a)); // where hardly a piece is near, their colour is mostly rounding
   o = vec4(c.rgb / max(c.a, .001), 1); // nothing is left clear: the page behind would shine through a dark room
 }`;
 
@@ -243,6 +244,7 @@ function unpack(bin, s) {
     }
     at += p.size;
   }
+  if (facing && s.whole) for (let i = heads; i < n; i++) facing[4 * i + 3] = -2; // shown from every side
   const g = { rooms, heads, crown: heads - (s.body ? s.person.back ?? 0 : 0), n, tall, deep, where, size, turn, paint, shapes, xyz, follow, grip, facing, lamps };
   if (net) carried(g, s, new Int16Array(bin.slice(at + at % 2)));
   return g;
@@ -431,6 +433,12 @@ function squares(gl, phone, made) {
     },
   };
 }
+/** The room's own colour, all in all */
+function usual(g) {
+  const sum = [0, 0, 0]; let all = 0;
+  for (let i = 0; i < g.rooms; i++) { const w = g.size[4 * i + 3]; all += w; for (let k = 0; k < 3; k++) sum[k] += w * g.paint[4 * i + k]; }
+  return sum.map((v) => (all ? v / all : 0.3));
+}
 /** The fixed place: turns about the upright through the middle of what happens. */
 function stand(s) {
   const some = s.person_seen ? s.t.map((_, i) => i).filter((i) => s.person_seen[i] > 0.5) : s.t.map((_, i) => i), use = some.length ? some : [0];
@@ -448,6 +456,7 @@ function eyeAt(at, yaw, pitch, away) {
 }
 /** How far one may turn round a person: a little past where the phone, or its place in the glass, saw them from. Further round there is nothing but torn edges. */
 export function reach(s, at, more = 0.35) {
+  if (s.whole) return { yaw: [-1e9, 1e9], pitch: [-0.2, 0.9] }; // a person made whole has a back
   const { normal: m, d } = s.mirror ?? {}, turned = [];
   s.t.forEach((_, i) => {
     if (s.person_seen && !(s.person_seen[i] > 0.5)) return;
@@ -521,7 +530,7 @@ export async function openScene(canvas, base, told, signal) {
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
   for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE);
   gl.bindFramebuffer(gl.FRAMEBUFFER, into); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, small, 0); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-  gl.useProgram(mist); gl.uniform1i(gl.getUniformLocation(mist, "room"), 7); gl.useProgram(p);
+  gl.useProgram(mist); gl.uniform1i(gl.getUniformLocation(mist, "room"), 7); gl.uniform3fv(gl.getUniformLocation(mist, "usual"), usual(g)); gl.useProgram(p);
   const quad = gl.createBuffer(), corner = gl.getAttribLocation(p, "corner"), id = gl.getAttribLocation(p, "id");
   gl.bindBuffer(gl.ARRAY_BUFFER, quad); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
   gl.enableVertexAttribArray(corner); gl.vertexAttribPointer(corner, 2, gl.FLOAT, false, 0, 0);
@@ -631,7 +640,7 @@ export async function openScene(canvas, base, told, signal) {
         gl.uniform2f(on.film, w, h); gl.uniform2f(on.reach, WIDE / 2, TALL / 2); gl.uniform1f(on.face, back === seen > 0 ? 1 : 0); gl.uniform1f(on.mirror, back ? 1 : -1);
         gl.uniform3fv(on.top, screen[0]); gl.uniform3fv(on.bottom, screen[1]);
         gl.uniform1f(on.there, within); gl.uniform2fv(on.coded, shows); gl.uniform1f(on.glow, 0);
-        const deep_ = s.middle ? (back ? 1 : -1) * THICK / 2 : 0; // measured: the screen's own surface, not the middle of the body
+        const deep_ = (back && s.middle ? 1 : -1) * THICK / 2; // the measured middle is the screen's, the usual one lies in the surface of the leading lens
         gl.uniform1f(on.rim, part);
         if (part === 0) gl.depthMask(true);
         if (within) for (let i = 0; i < SLICES; i++) {
@@ -642,7 +651,7 @@ export async function openScene(canvas, base, told, signal) {
         if (part && within && led > 0 && back !== seen > 0) { // the lit LED, on the side with the lenses
           gl.uniform1f(on.glow, 1); gl.uniform1f(on.led, Math.min(1, 0.45 + 1.4 * led)); gl.uniform2f(on.reach, 34 * MM, 34 * MM); gl.uniform1f(on.z, deep_ - seen * THICK / 2);
           // 15.8 mm beside the main lens and 9.5 above it: measured from its reflection
-          gl.disable(gl.DEPTH_TEST); gl.uniform3fv(on.middle, back ? [-15.8 * MM, -9.5 * MM, 0] : [middle[0] - (WIDE / 2 - 29.8 * MM), middle[1] - (TALL / 2 - 23.1 * MM), 0]);
+          gl.disable(gl.DEPTH_TEST); gl.uniform3fv(on.middle, back ? [-15.8 * MM, -9.5 * MM, middle[2]] : [middle[0] - (WIDE / 2 - 29.8 * MM), middle[1] - (TALL / 2 - 23.1 * MM), middle[2]]);
           gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
           if (solid) gl.enable(gl.DEPTH_TEST);
         }
@@ -676,7 +685,7 @@ export async function openScene(canvas, base, told, signal) {
       eye = { qc: quaternion([right, mixed(l, cx, ahead_, sx), mixed(ahead_, cx, l, -sx)]), cc };
       const c = s.cameras.find((q) => q.name === mode), zoom = s.zoom?.[mode], f = h / c.size[1] / view.away * (zoom ? zoom[lo] + (zoom[b] - zoom[lo]) * k : 1); lens = [c.lens[0] * f, c.lens[1] * f, w / 2 + (c.lens[2] - c.size[0] / 2) * f, h / 2 + (c.lens[3] - c.size[1] / 2) * f];
     }
-    const turn_ = mode === "around" ? Math.min(1, Math.max(0, (Math.cos(view.yaw) + 0.35) / 0.5)) : 0; gl.useProgram(p); gl.uniform1f(loc.aside, turn_ * turn_ * (3 - 2 * turn_)); // no more once behind the person, whose back nobody filmed
+    const turn_ = mode === "around" ? s.whole ? 1 : Math.min(1, Math.max(0, (Math.cos(view.yaw) + 0.35) / 0.5)) : 0; gl.useProgram(p); gl.uniform1f(loc.aside, turn_ * turn_ * (3 - 2 * turn_)); // no more once behind the person, whose back nobody filmed
     // from beyond the mirror one looks through the wall it hangs on: that wall, and what hangs there, is cut away
     let cut = [0, 0, 0, -1], ahead = 0, side = 1;
     const framed = mode !== "around" && open?.known?.some(Boolean); // round glass whose edges were filmed, frame and wall lie where they are
@@ -693,7 +702,7 @@ export async function openScene(canvas, base, told, signal) {
     const own = s.own?.[mode], seen = own && mix(own[lo], own[b], k);
     // a lens that faces the mirror is taken to see nothing else, unless an edge that was filmed is in its picture
     const filled = !wall && m && mode !== "around" && side * dot(rows(eye.qc)[2], m) < -0.8 && !open?.beside(eye, lens, w, h);
-    const part = !filled && open && mode !== "around" && ahead > 0.3 && open.inView(eye, lens, w, h); // as a lens turns to the glass, it shows in what no wall stands before
+    const part = !filled && open && (mode !== "around" || s.whole) && ahead > 0.3 && open.inView(eye, lens, w, h); // as a lens turns to the glass, it shows in what no wall stands before
     if (filled || part || (plain && wall.inView(eye, lens, w, h))) {
       // the glass shows what is seen from behind it, turned over
       const flip = (x) => x.map((q, i) => q - 2 * dot(x, m) * m[i]), r = rows(eye.qc).map(flip); r[0] = r[0].map((x) => -x);
@@ -748,5 +757,5 @@ export async function openScene(canvas, base, told, signal) {
   canvas.ondblclick = () => { const h_ = home(), round = Math.round((goal.yaw - h_.yaw) / (2 * Math.PI)) * 2 * Math.PI; goal = { ...h_, yaw: h_.yaw + round }; go(); };
   const from = (name) => { mode = name; view = { ...home() }; goal = { ...view }; ask(); };
   const close = () => { closed = true; for (const q of [direct, mirrored]) if (q) { q.worker.terminate(); gl.deleteBuffer(q.ids); } made.forEach((x) => gl.deleteTexture(x)); gl.deleteBuffer(quad); gl.deleteProgram(p); gl.deleteProgram(body); };
-  return { draw, close, from, modes: ["around", ...(Array.isArray(s.cameras) ? s.cameras.map((c) => c.name) : [])], camera: s.camera, look: (yaw, pitch, away) => { goal = { yaw, pitch, away: away ?? goal.away }; view = { ...goal }; ask(); } };
+  return { draw, close, from, guessed: !!s.whole, modes: ["around", ...(Array.isArray(s.cameras) ? s.cameras.map((c) => c.name) : [])], camera: s.camera, look: (yaw, pitch, away) => { goal = { yaw, pitch, away: away ?? goal.away }; view = { ...goal }; ask(); } };
 }

@@ -111,6 +111,8 @@ got_, data_ = join(old_, new_, head_, body_)
 expect("joined: the old room and head, then the new body and its paths, at an even place", data_ == rows_(2, 20, 1) + bytes([2]) * 97 + bytes([14]) * 20 + bytes([24]) * 20 + b"\0" + b"N" * 14)
 expect("each part keeps its own light", (got_["light_room"], got_["light_person"], got_["light_body"], got_["wall"], got_["towards"]) == ([1], [2], [6], "a", [0, 1]) and "arm" not in got_)
 expect("and the worse score is the one told", got_["held_out_db"] == dict(room=27.0, person=26.0) and (got_["person"]["count"], got_["body"]["count"]) == (1, 2))
+worse_ = (old_[0] | dict(held_out_db=dict(room=27.0, person=19.0)), old_[1])
+expect("but not that of a person nothing is left of", join(worse_, new_, np.zeros(3, bool), np.ones(3, bool))[0]["held_out_db"]["person"] == 26.0)
 got_, data_ = join(old_, new_, head_, body_, "net")
 expect("or the new room, with its own light and wall", data_[:20] == rows_(1, 20, 3) and got_["light_room"] == [5] and got_["wall"] == "b" and got_["room"]["count"] == 1)
 got_, data_ = join(old_, new_, head_, np.array([False, True, False]), back=np.array([True, False, False]))
@@ -149,6 +151,12 @@ def job(d, breaks=(), db=30.0, flat=False, stopped=None, rig=False, rig_db=30.0,
         ran.append((program, *(x for x in a if "=" in x)))
         if turns_flat and program == "scene/fit.py" and len([r for r in ran if r[0] == program]) == 1:  # examined again while this runs
             json.dump({"content": {"signals": [{"name": "solid_face", "result": "contradicts"}]}}, open(os.path.join(d, "report.json"), "w"))
+        dressed = os.path.join(a[0], "views", "dressed.npz")
+        if program == "scene/dress.py":
+            os.makedirs(os.path.dirname(dressed), exist_ok=True)
+            open(dressed, "wb").close()
+        if program == "scene/net.py" and "a whole person" in breaks and os.path.exists(dressed):
+            raise SystemExit("broken on purpose")
         if program == stopped:
             raise InterruptedError("stopped")
         if program in breaks or (program in RIG + ["scene/glassmap.py"] and not rig):
@@ -191,6 +199,9 @@ with tempfile.TemporaryDirectory() as d:
     ran, got = job(d, rig=True, db=15.0)
     expect("or where it is poor", got.get("by") == "net" and ran[-3][1] == "alone=0")
 with tempfile.TemporaryDirectory() as d:
+    ran, got = job(d, rig=True, db=float("nan"))
+    expect("or its score is no number", got.get("by") == "net" and ran[-3][1] == "alone=0")
+with tempfile.TemporaryDirectory() as d:
     ran, got = job(d, rig=True, breaks=("scene/fit.py", "scene/glassmap.py"))
     expect("and where that fails too, the best stretch", got.get("old"))
 with tempfile.TemporaryDirectory() as d:
@@ -199,6 +210,18 @@ with tempfile.TemporaryDirectory() as d:
 with tempfile.TemporaryDirectory() as d:
     ran, got = job(d, rig=True, breaks=("scene/bodies.py",))
     expect("without the body model the rig goes on without a skeleton", "scene/lay.py" not in [r[0] for r in ran] and got.get("by") == "both")
+LEARNED = [p for _, p in S.LEARNED]
+for broken in LEARNED:
+    with tempfile.TemporaryDirectory() as d:
+        ran, got = job(d, rig=True, breaks=(broken,))
+        names = [r[0] for r in ran]
+        expect(f"without {os.path.basename(broken)} there is no whole person, and the body comes from the pictures", got.get("by") == "both" and "scene/net.py" in names and not any(p in names for p in LEARNED[LEARNED.index(broken) + 1 :]))
+with tempfile.TemporaryDirectory() as d:
+    ran, got = job(d, rig=True, breaks=("a whole person",))
+    expect("a whole person that cannot be fitted is let go, and the body fitted without", got.get("by") == "both" and [r[0] for r in ran].count("scene/net.py") == 2 and not os.path.exists(os.path.join(d, "work", "views", "dressed.npz")))
+with tempfile.TemporaryDirectory() as d:
+    ran, got = job(d, rig=True, breaks=("scene/lay.py",))
+    expect("nor without a skeleton to carry them", got.get("by") == "both" and not any(r[0] in LEARNED for r in ran))
 with tempfile.TemporaryDirectory() as d:
     ran, got = job(d, rig=True, breaks=("scene/hands.py", "scene/parts.py"))
     expect("without the hands or the parts the skeleton is still made", "scene/lay.py" in [r[0] for r in ran] and got.get("by") == "both")
@@ -214,7 +237,7 @@ with tempfile.TemporaryDirectory() as d:
     expect("a person mostly not drawn is no person, however many dB the dark gives", got.get("by") == "fit")
 with tempfile.TemporaryDirectory() as d:
     ran, got = job(d, rig=True, breaks=("scene/net.py",))
-    expect("where the rig's fit fails the older one makes it", sorted(older(ran)) == sorted(before) and in_turn(ran) and got.get("by") == "fit")
+    expect("where the rig's fit fails, with a whole person and without, the older one makes it", sorted(older(ran)) == sorted(before) and in_turn(list(dict.fromkeys(ran))) and got.get("by") == "fit")
 with tempfile.TemporaryDirectory() as d:
     ran, got = job(d)
     expect("every program runs once, in order", sorted(older(ran)) == sorted(before) and in_turn(ran) and got["shown"] and "old" not in got)

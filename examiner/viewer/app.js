@@ -712,7 +712,7 @@ async function loadScene(sid, signal) {
   const says = $("head").querySelector(".tag"); says.textContent = "Loading 3D";
   const made = await (data.shape ? (await import("rig")).openShape : openScene)(canvas, `${API}/${sid}`, (part) => { if (mine === asking) says.textContent = `Loading 3D, ${pct(part)}`; }, signal);
   if (mine !== asking) return made?.close();
-  says.textContent = "3D";
+  says.textContent = made?.guessed ? "3D, unfilmed parts guessed" : "3D";
   scene = made; $("head").hidden = !made;
   sceneModes(); fit();
   drawScene(now());

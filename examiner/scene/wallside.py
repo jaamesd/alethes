@@ -96,6 +96,8 @@ if JOINT:
 
 # ---- the wall: the one big plane near the mirror's
 near = np.flatnonzero((abs(Y @ m - d) < 0.25) & (num >= 4))
+if len(near) < 120:
+    raise SystemExit(print("no wall found:", len(near), "points near the mirror"))
 rng, best = np.random.default_rng(0), (0,)
 for _ in range(6000):
     x = Y[rng.choice(near, 3, False)]

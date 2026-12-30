@@ -142,34 +142,49 @@ def faces(x_at, use):
     return acc
 from scipy.spatial.transform import Rotation as Ro
 hold = q["hold"].numpy(); node, rad = q["node"].numpy(), np.exp(q["rad"].numpy()); nq = q["nq"].numpy(); nq = nq / np.linalg.norm(nq, axis=2, keepdims=True); nx = q["nx"].numpy()
-def bent(i, d=None):
-    c = node[hold]; e = P["means"][:, None] - c; g = np.exp(-(e ** 2).sum(-1) / (2 * rad[hold] ** 2)) + 1e-6; g /= g.sum(1, keepdims=True); M = Ro.from_quat(nq[i][:, [1, 2, 3, 0]]).as_matrix()
-    if d is not None: return (np.einsum("nkij,ni->nkj", M[hold], d) * g[..., None]).sum(1)  # a direction back to rest
-    return ((np.einsum("nkij,nkj->nki", M[hold], e) + nx[i][hold]) * g[..., None]).sum(1)
-def on_the_phone():
-    """How far each piece of a finger that is seen over the phone, and yet lies within it or beyond, has to come out to lie on it; in the person at rest"""
-    if not os.path.exists(src + "/body.npz"): return 0
+def bent(i, d=None, J=slice(None)):
+    k = hold[J]; c = node[k]; e = P["means"][J][:, None] - c; g = np.exp(-(e ** 2).sum(-1) / (2 * rad[k] ** 2)) + 1e-6; g /= g.sum(1, keepdims=True); M = Ro.from_quat(nq[i][:, [1, 2, 3, 0]]).as_matrix()
+    if d is not None: return (np.einsum("nkij,ni->nkj", M[k], d) * g[..., None]).sum(1)  # a direction back to rest
+    return ((np.einsum("nkij,nkj->nki", M[k], e) + nx[i][k]) * g[..., None]).sum(1)
+def off_the_phone(off=.003, far=50, rounds=4):
+    """Brings pieces of a finger that is seen over the phone, and yet lie within it or beyond, out to `off` above it, and back those that it hides.
+    far: of the instants at which they are over the phone, in percent, how many it is to hold for"""
+    if not os.path.exists(src + "/body.npz"): return
     from bodyfit import HALF, MIDDLE, SKIN, THICK
     from skin import Body
     N, Z = np.load(src + "/body.npz", allow_pickle=True), np.load(w + "/poses.npz")
-    if "grip_low" not in N.files: return 0
+    if "grip_low" not in N.files: return
     B_ = Body(src + "/body.npz"); names = [str(a) for a in B_.names]; own = B_.share(B_.tree, P["means"])[0].argmax(1); way = np.asarray(q["hold_of"]); known = Z["seen"].max(0) >= 12
-    a_ = 1 / (1 + np.exp(-P["logit_opac"][:, None] - P["seg"])); mid = np.array(MIDDLE.get(str(Z["cams"][0]), (0., 0.))); move, count = np.zeros((len(own), 3)), 0
+    a_ = 1 / (1 + np.exp(-P["logit_opac"][:, None] - P["seg"])); mid = np.array(MIDDLE.get(str(Z["cams"][0]), (0., 0.))); before = P["means"].copy(); ways = []
     for h, side in enumerate(N["grip_side"]):
         I = np.flatnonzero((way == h) & known); I = I[:: max(1, len(I) // 24)]
         if not side or len(I) < 5: continue
         lo_, hi_ = np.full(len(own), -9.), np.full(len(own), 9.)
         for k, b in enumerate(N["grip_part"]):
             if f"{b}.{side}" in names and str(b) != "wrist": on = own == names.index(f"{b}.{side}"); lo_[on], hi_[on] = N["grip_low"][h, k], N["grip_high"][h, k]
-        lo_, hi_ = np.where(lo_ > 0, lo_ - SKIN + .003, -9.), np.where(hi_ < 0, hi_ + SKIN - .003, 9.)  # told to lie on it; how far off a finger may be is no reason to move it
+        lo_, hi_ = np.where(lo_ > 0, lo_ - SKIN + off, -9.), np.where(hi_ < 0, hi_ + SKIN - off, 9.)  # told to lie on it; how far off a finger may be is no reason to move it
         J = np.flatnonzero(((lo_ > -1) | (hi_ < 1)) & (a_[:, min(h, a_.shape[1] - 1)] >= .5 * a_.max(1)))
-        if not len(J): continue
-        x = np.median([(bent(i)[J] - Z["C"][0][i]) @ Z["R"][0][i] for i in I], 0); over = (np.abs(x[:, :2] - mid) < np.array(HALF) + .004).all(1)
-        up = (np.maximum(lo_[J] - x[:, 2], 0) - np.maximum(x[:, 2] - hi_[J], 0)) * over; J, up = J[up != 0], up[up != 0].clip(-.05, .05)
-        i = I[len(I) // 2]; d = np.zeros((len(own), 3)); d[J] = up[:, None] * Z["R"][0][i][:, 2]; back = bent(i, d); move[J] = back[J] / np.maximum(np.linalg.norm(back[J], axis=1, keepdims=True), 1e-9) * np.abs(up)[:, None]; count += len(J)
-    print("pieces of fingers brought out onto the phone", count, "mostly by mm", round(1000 * float(np.median(np.linalg.norm(move[move.any(1)], axis=1))), 1) if count else 0)
-    return move
-P["means"] = P["means"] + on_the_phone()
+        if len(J): ways.append((I, J, lo_[J], hi_[J]))
+    def asked(first=None):  # how far each piece has to go and which way in the person at rest, in the way of holding that asks most of it; never back from its first way
+        need, to = np.zeros(len(own)), np.zeros((len(own), 3))
+        for I, J, lo_, hi_ in ways:
+            x = np.array([(bent(i, J=J) - Z["C"][0][i]) @ Z["R"][0][i] for i in I]); over = (np.abs(x[..., :2] - mid) < np.array(HALF) + .004).all(2); ok = over.sum(0) >= max(2, .1 * len(I)); J, lo_, hi_ = J[ok], lo_[ok], hi_[ok]
+            if not len(J): continue
+            least, most = np.nanpercentile(np.where(over[:, ok], x[:, ok, 2], np.nan), [100 - far, far], 0); up = np.maximum(lo_ - least, 0) - np.maximum(most - hi_, 0)
+            unit_ = lambda v: v / np.maximum(np.linalg.norm(v, axis=1, keepdims=True), 1e-9)
+            out = np.sign(up)[:, None] * unit_(sum(unit_(bent(i, np.broadcast_to(Z["R"][0][i][:, 2], (len(J), 3)), J)) * on[:, None] for i, on in zip(I, over[:, ok])))
+            ok = np.abs(up) > np.maximum(need[J], 2e-4)
+            if first is not None: ok &= (out * first[J]).sum(1) >= 0
+            need[J[ok]], to[J[ok]] = np.abs(up[ok]), out[ok]
+        return need, to
+    first = np.zeros((len(own), 3))
+    for _ in range(rounds):  # a piece that was moved goes with the nodes nearest to it now, on the page too
+        need, to = asked(first); J = np.flatnonzero(need)
+        if not len(J): break
+        first[J] = np.where(first[J].any(1, keepdims=True), first[J], to[J]); P["means"][J] += to[J] * need[J, None].clip(0, .05); hold[J] = cKDTree(node).query(P["means"][J], hold.shape[1])[1]
+    far_ = np.linalg.norm(P["means"] - before, axis=1); J = far_ > 0; need = asked()[0]
+    print("pieces of fingers brought to the phone's surface", int(J.sum()), "mostly by mm", round(1000 * float(np.median(far_[J])), 1) if J.any() else 0, "still off", int((need > 0).sum()), "by at most", round(1000 * float(need.max()), 1))
+off_the_phone(.001, 90) if q.get("whole") else off_the_phone()  # a learned hand has its form already: only what would stand in the phone gives way
 use = np.arange(0, len(Cs), 6); fp = 0
 for i in use:
     x = bent(int(V["i"][i])); y = (x - Cs[i]) @ Rs[i].T; u = y[:, :2] / np.maximum(y[:, 2:], .02) * [Ks[i][0, 0], Ks[i][1, 1]] + Ks[i][:2, 2]; on = (y[:, 2] > .05) & (u > 0).all(1) & (u < [720, 1280]).all(1); d = Cs[i] - x; fp = fp + bent(int(V["i"][i]), d / np.linalg.norm(d, axis=1, keepdims=True)) * on[:, None]
@@ -182,7 +197,7 @@ def on_skin(x):  # a hand whose arm was hidden hangs apart from the rest and is 
     if not os.path.exists(src + "/body.npz"): return np.zeros(len(x), bool)
     from skin import Body
     return Body(src + "/body.npz").tree.query(x)[0] < .02
-keep = (alpha(P) > .02) & (np.linalg.norm(fp, axis=1) > 0) & (on_skin(P["means"]) | ~alone(P["means"], alpha(P), .02, .02, np.exp(P["log_scales"]).max(1))); P = {k: v[keep] for k, v in P.items()}; fp = fp[keep]; hold = hold[keep]
+keep = (alpha(P) > .02) & (bool(q.get("whole")) | (np.linalg.norm(fp, axis=1) > 0)) & (on_skin(P["means"]) | ~alone(P["means"], alpha(P), .02, .02, np.exp(P["log_scales"]).max(1))); P = {k: v[keep] for k, v in P.items()}; fp = fp[keep]; hold = hold[keep]
 def confirmed(x, wide):  # how often a place of the room is where a picture's depth has something, and how often it hangs in front of it
     on, front = np.zeros(len(x)), np.zeros(len(x))
     for i in np.flatnonzero(~V["apart"] & (V["seen"] >= 12) & ~kept_out(V["i"])):
@@ -194,7 +209,7 @@ def confirmed(x, wide):  # how often a place of the room is where a picture's de
     return on, front
 o_ = alpha(R); on, front = confirmed(R["means"], np.exp(R["log_scales"]).max(1)); real = (front < 2) | (front <= on); print("room pieces confirmed by two depths or more %.2f; left out as they hang far in front of what is there %.2f" % ((on >= 2).mean(), (~real).mean())); o_ = o_ * real; far = cKDTree(R["means"]).query(R["means"], k=17)[0][:, -1]; kr = (o_ * np.clip((.25 - far) / .08, 0, 1) > .02) & (np.linalg.norm(fr, axis=1) > 0) & ~alone(R["means"], o_, .15, .03); R = {k: v[kr] for k, v in R.items()}; fr = fr[kr]
 skin_, face_ = tone(P, "lp"), None
-if os.path.exists(src + "/skin.npz") and float(o.get("hue", 1)):  # below the neck the hue is what the well-lit pictures had about there; how bright stays as fitted
+if os.path.exists(src + "/skin.npz") and not q.get("whole") and float(o.get("hue", 1)):  # below the neck the hue is what the well-lit pictures had about there; how bright stays as fitted
     from lay import HEAD
     from skin import Body
     B_ = Body(src + "/body.npz"); K_ = np.load(src + "/skin.npz"); on_ = B_.share(B_.tree, P["means"])[0][:, [a.startswith(HEAD) for a in B_.names]].sum(1) < .5; A_ = q["cam"].numpy(); lit_ = lambda c: c @ A_[q["main"]][:, :3].T + A_[q["main"]][:, 3]
@@ -226,7 +241,7 @@ def bare_arms(face, usual=.75, most=2.2):
             on = bare & (a > .3) & (sh[:, [q.startswith(part) and q.endswith(side) for q in B_.names]].sum(1) > .5)
             if on.sum() > 40: up[on] = np.clip(usual * face.mean() / np.median(b[on]), 1, most); print("bare skin", part[0] + side, int(on.sum()), "as bright as the face %.2f, from the side by %.2f" % (np.median(b[on]) / face.mean(), up[on][0]))
     whole = np.bincount(hold[:, 0], a, len(node)); return np.where(whole > 0, np.bincount(hold[:, 0], a * up, len(node)) / whole.clip(1e-9), 1)
-if "shown" in P and float(o.get("unseen", 1)):  # a piece under the skin, or behind a limb, has whatever colour it fell to: it takes that of the seen ones next to it
+if "shown" in P and not q.get("whole") and float(o.get("unseen", 1)):  # a piece under the skin, or behind a limb, has whatever colour it fell to: it takes that of the seen ones next to it
     size_ = np.sort(np.exp(P["log_scales"]), 1)[:, 1:].prod(1) * 1e6; see = P["shown"] / (np.maximum(size_, .3) * alpha(P)); J = np.flatnonzero(see > .1); least = float(o.get("least", .08))  # pixels a picture for each square millimetre: about a third where a piece is in full view
     if len(J) >= 1000:
         d_, k_ = cKDTree(P["means"][J]).query(P["means"], 24, workers=-1); near = np.exp(-.5 * (d_ / np.maximum(.004, d_[:, 5:6])) ** 2) * np.sqrt(P["shown"][J][k_]) + 1e-9
@@ -236,7 +251,7 @@ if "shown" in P and float(o.get("unseen", 1)):  # a piece under the skin, or beh
                 on = B_.share(B_.tree, P["means"])[0][:, [a.startswith(("finger", "metacarpal", "wrist")) and a.endswith(side) for a in B_.names]].sum(1) > .5; plain = on & (own[:, 0] > .5) & (alpha(P) > .3)
                 if plain.sum() > 40: b_ = skin_[on].mean(1).clip(.02); up = np.maximum(1, np.median(skin_[plain].mean(1)) / b_); skin_[on] *= 1 + (up[:, None] - 1) * np.maximum(1 - own[on], (size_[on, None] > 90) * .6); print("hand" + side, "hardly seen and too dark %.2f" % ((up > 1.1) & (own[on, 0] < .5)).mean())
 fill = np.ones(len(node)) if face_ is None else bare_arms(face_)
-pr, br = pack(R, tone(R, "lr"), octa(fr)); pp, bp = pack(P, skin_, octa(fp), P["part"])
+pr, br = pack(R, tone(R, "lr"), octa(fr)); pp, bp = pack(P, skin_, octa(fp) * (not q.get("whole")), P["part"])
 A = nx / f0; lo, hi = A.min((0, 1)), A.max((0, 1)); sg = np.sign((nq[1:] * nq[:-1]).sum(-1)); sg = np.concatenate([np.ones((1, nq.shape[1])), np.cumprod(np.where(sg == 0, 1, sg), 0)]); nq = nq * sg[..., None]
 net = np.concatenate([(nq * 32767).round(), ((A - lo) / (hi - lo) * 65534 - 32767).round()], -1).astype("<i2").tobytes()
 pad = b"\0" * ((len(br) + len(bp)) % 2)
@@ -245,7 +260,7 @@ if os.path.exists(out + "/glass.json"):
     g_ = json.load(open(out + "/glass.json")); s["wall"] = {k: (np.array(v) / f0).round(5).tolist() for k, v in g_.items()}; s["joint"] = True; s.pop("glass", None)
 sc = json.load(open(duo + "/score.json")); worst = lambda who: min([v[0] for k, v in sc.items() if k.startswith(who) and v[2] >= 3] or [v[0] for k, v in sc.items() if k.startswith(who)] or [0])
 every = lambda who: float(np.average([v[0] for k, v in sc.items() if k.startswith(who)] or [0], weights=[v[2] for k, v in sc.items() if k.startswith(who)] or [1]))
-s.update(held_out_db={k: round(every(k), 3) for k in ("person", "room") if any(a.startswith(k) for a in sc)}, cover=sc.get("cover", [1.])[0], worst_db=round(min(worst(k) for k in ("person", "room") if any(a.startswith(k) for a in sc)), 3), loose_room=round(float((~real).mean()), 3), room=pr, person=pp, shapes=2, scores=sc, light_room=np.zeros((len(t), 6)).tolist(), light_person=np.round(np.c_[lp - 1, np.zeros((len(t), 3))], 4).tolist(),
+s.update(whole=bool(q.get("whole")), held_out_db={k: round(every(k), 3) for k in ("person", "room") if any(a.startswith(k) for a in sc)}, cover=sc.get("cover", [1.])[0], worst_db=round(min(worst(k) for k in ("person", "room") if any(a.startswith(k) for a in sc)), 3), loose_room=round(float((~real).mean()), 3), room=pr, person=pp, shapes=2, scores=sc, light_room=np.zeros((len(t), 6)).tolist(), light_person=np.round(np.c_[lp - 1, np.zeros((len(t), 3))], 4).tolist(),
     nodes=dict(count=len(node), **({} if fill.max() < 1.02 else dict(fill=np.round(fill, 2).tolist())), rest=np.round(node / f0, 5).ravel().tolist(), reach=np.round(rad / f0, 5).tolist(), times=np.round(T_, 4).tolist(), hold=group[np.asarray(q["hold_of"])].tolist(), low=lo.tolist(), high=hi.tolist()))
 json.dump(s, open(out + "/scene.json", "w")); open(out + "/scene.bin", "wb").write(br + bp + pad + net)
 print("room", pr["count"], "person", pp["count"], "MB", round((len(br) + len(bp) + len(net)) / 1e6, 1))
