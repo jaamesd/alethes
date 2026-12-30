@@ -292,7 +292,7 @@ with a fixed 2 cm it threw the whole shirt away.
 - **A light streak on the crown** where the ceiling shines through hair.
 - **Moments with less than about half a face** in a dark picture are left out; the person fades for them.
 - **A phone held still** shows no depth. Then there is only the older, shorter scene, or none.
-- About 25 minutes for a 13-second recording and 30 for 17 seconds, on an M5 Max that does nothing else. Measured again with whole arms, filled skin and the faster `tie`: 29 min 40 s for 17 seconds, from nothing, with a few small jobs beside it, so what `tie` saves the new steps take. Independent steps run side by side (`BESIDE` and the rig in `scene3d.py`). Measured before `room` came in, for which `fit` waits: 2 minutes on a free machine for R3, 4 to 14 beside other builds.
+- About 25 minutes for a 13-second recording and 30 for 17 seconds, on an M5 Max that does nothing else. Measured again with whole arms, filled skin and the faster `tie`: 29 min 40 s for 17 seconds, from nothing, with a few small jobs beside it: no faster than before. Independent steps run side by side (`BESIDE` and the rig in `scene3d.py`). Measured before `room` came in, for which `fit` waits: 2 minutes on a free machine for R3, 4 to 14 beside other builds.
 - Six recordings of one person in one room have been measured. Two runs of the same recording differ by up to 1 dB.
 
 Better footage: move the phone slowly in an arc around the face, keep the whole head and some furniture in frame, and
