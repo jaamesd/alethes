@@ -642,7 +642,7 @@ rigid-body check measures; nothing else is drawn.
 | GET | `/v2/ticks?from=&limit=` | signed ticks, at most 1000 |
 | GET | `/v2/leaves?from=&limit=` | `{next, ticks: [{seq, leaves}]}`: the receipt ids under each tick that has any; `next` is where to go on |
 | GET | `/v2/stream` | server-sent events: `{tick, blocks}`, the signed tick and the beacon blocks it links for the first time |
-| GET | `/v2/live` | WebSocket: the client sends entries in the order of their numbers without waiting; the server sends `{"receipt": …}` or `{"error": …}` for each and `{"tick": …, "blocks": […]}` for every tick |
+| GET | `/v2/live` | WebSocket: the client sends entries in the order of their numbers without waiting; the server sends `{"receipt": …}` or `{"error": …}` for each and `{"tick": …, "blocks": […]}` for every tick. With `?every=MS`, ticks come no closer together than that |
 | POST | `/v2/entry` | entry → signed receipt |
 | GET | `/v2/block/{id}` | a tick, beacon or peer head of the last minutes |
 | GET | `/v2/beacons` | newest beacon block per source |
@@ -755,7 +755,10 @@ recorder does not rely on a receipt meaning the entry never has to be sent again
 1. After every reconnect the recorder sends again, in order, the last 64
    entries that were already answered, then everything unanswered. For an entry
    the notary still holds this returns the same receipt.
-2. Told to go back, it drops the connection, reconnects and sends from `next` on. If it is refused again before
+2. Over a wireless link one connection can be stuck for half a second after the link is back, so a recorder keeps
+   two open to each notary, the second with `?every=100`. When a receipt is overdue, everything unanswered goes
+   out on the other one, and so does what follows.
+3. Told to go back, it drops the connection, reconnects and sends from `next` on. If it is refused again before
    anything new is receipted, or `next` lies beyond the refused entry, that is final.
 
 An entry sent again to a notary that had forgotten it gets a second receipt, with a

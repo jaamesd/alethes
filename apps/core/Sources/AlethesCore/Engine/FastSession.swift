@@ -556,8 +556,10 @@ public final class FastSession: @unchecked Sendable {
 
     private func tick(_ n: Int, _ t: Signed, _ announced: [Signed]) {
         for b in announced { beaconStore[b.id] = b.block }
-        guard notaries[n].tick.map({ $0.seq < t.block.seq }) ?? true else { return }
-        notaries[n].tick = .init(id: t.id, seq: t.block.seq, timeMs: t.block.timeMs, heard: Timeline.now)
+        // Two lines bring them, so one can come twice, or after a later one: a receipt may still name it.
+        guard tickStore[t.id] == nil else { return }
+        let newest = notaries[n].tick.map { $0.seq < t.block.seq } ?? true
+        if newest { notaries[n].tick = .init(id: t.id, seq: t.block.seq, timeMs: t.block.timeMs, heard: Timeline.now) }
         for e in notaries[n].early where e.tick == t.id { notaries[n].hold(e.held) }
         notaries[n].early.removeAll { $0.tick == t.id }
         notaries[n].pair(maxAgeMs: config.maxReceiptAgeMs)
@@ -567,7 +569,7 @@ public final class FastSession: @unchecked Sendable {
             for old in tickAge.prefix(Self.sparedTicks) where !wantedTicks.contains(old) { tickStore[old] = nil }
             tickAge.removeFirst(Self.sparedTicks)
         }
-        prepare()
+        if newest { prepare() }
     }
 
     private func receipt(_ n: Int, _ r: Signed, _ entry: Hash32, _ at: Double) {
