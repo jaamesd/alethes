@@ -3,7 +3,7 @@
 # against two private notaries, the reference verifier on it, and sending it to a stand-in examiner.
 set -e
 cd "$(dirname "$0")/.."
-CORE=../core; REF=../../notary/target/release/alethes; SMOKE=AlethesKit/.build/debug/alethes-ui-smoke
+CORE=../core; REF=../../notary/target/release/alethes; SMOKE=AlethesKit/.build/release/alethes-ui-smoke
 [[ -x $REF ]] || { echo "build the notary first: cd notary && cargo build --release"; exit 1; }
 N=(--notary http://127.0.0.1:8781 --notary http://127.0.0.1:8782)
 mkdir -p out/test; BAD=()
@@ -15,6 +15,8 @@ step() {
 }
 step core-tests "✔ Test run|✘" swift test --package-path $CORE
 step app-tests "✔ Test run|✘" swift test --package-path AlethesKit
+# optimised, like the app: otherwise the made-up sound holds up the stand-in screen and the patterns fall behind
+step smoke-build "error:" swift build -c release --package-path AlethesKit --product alethes-ui-smoke
 step pattern "FAIL|PATTERN|slot every" $SMOKE pattern --out out/test/pattern
 trap "$CORE/scripts/notaries.sh stop" EXIT
 $CORE/scripts/notaries.sh start; sleep 1
