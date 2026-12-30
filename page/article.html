@@ -22,7 +22,7 @@
 
 <!--NAV-->
 
-<p>A few years ago, as deepfakes became easy to make, there was a lot of talk about fake news and how to safeguard trust in photographic evidence. The worry was that if the public had no easy way to tell real from fake, we’d retrogress to premodern dynamics, where what counted as true came down to eyewitness testimony, hearsay and who you trusted rather than hard evidence.</p>
+<p>A few years ago, as deepfakes became easy to make, there was a lot of talk about fake news and how to safeguard trust in photographic evidence. The worry was that if the public had no easy way to tell real from fake, we’d retrogress to a premodern evidentiary culture, where what counted as true came down to eyewitness testimony, hearsay and who you trusted rather than hard evidence.</p>
 <p>But why did people trust photos more before? Because the editing tools weren’t as good. Edits took more time and looked worse, so you didn’t have to look that closely to spot a fake. If we could constrain how much time there was to make a picture, we’d get that advantage back even if the tools get better.</p>
 <p>Then an idea hit, what if...</p>
 <figure class="origin" id="origin">
@@ -109,16 +109,16 @@
 
 <p>Cameras from Nikon, Sony, Google and Apple sign photos with a key stored in the device. But whoever wants to fake a photo also owns the camera, and can take as long as they like to extract the key, or to get the camera to sign a picture it never took. You also have to trust the manufacturer, which a government can put pressure on. Early on, as I remember it, Sony insisted on designing its own cryptographic algorithms, not just its own implementation of standard ones, which didn’t inspire confidence.</p>
 
-<p>With a stolen key, a fake made on Friday can be dated Monday, whereas with three notaries the attacker would have to pay off all of them. If the signature scheme itself is ever broken, a camera’s signature proves nothing anymore, but the notaries’ chains are linked by hashes, so any copy saved before then would still date older videos to within about a second.</p>
+<p>With a key stolen from a camera that sets its own clock, a fake made on Friday can be dated Monday, whereas with three notaries the attacker would have to pay off all of them. If the signature scheme itself is ever broken, a camera’s signature proves nothing anymore, but the notaries’ chains are linked by hashes, so any copy saved before then would still date older videos to within about a second.</p>
 
 <figure class="wide quad" id="net">
 <div><p class="case">One key in the camera</p><!--NET1--></div>
 <div><p class="case">Three notaries</p><!--NET2--></div>
 <figcaption><b>Figure 6.</b> Backdating a fake with a stolen key, and with a paid notary.</figcaption></figure>
 
-<p>An outside timestamp would also prevent that, but without the pattern, the photo could have been finished weeks earlier.</p>
+<p>Apple avoids that by taking timestamps from its own server, one before the photo and one after <a class="ref">[@apple]</a>. But for the picture itself, the interval is still half open. It must have existed before the later timestamp, but nothing in it shows that it was made after the earlier one, which is only signed along with the photo. Someone who extracts the sensor’s key, or photographs a screen, could have made the picture weeks before. With Alethes, the pattern is in the picture, so a frame can’t have been finished before its pattern was known.</p>
 
-<p>The drawbacks are that the camera has to be online, and that the signatures don’t show whether a camera made the picture at all. To show that too, notaries can sign the hash of a photo that a camera has already signed.</p>
+<p>The drawbacks of Alethes are that the camera has to be online, and that the signatures don’t show whether a camera made the picture at all. To show that too, notaries can sign the hash of a photo that a camera has already signed.</p>
 
 <figure class="wide">
 <table class="versus">
