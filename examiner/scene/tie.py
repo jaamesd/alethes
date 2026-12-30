@@ -181,6 +181,9 @@ def before_the_wall():
         c_ = np.flatnonzero(kind & (num >= 5))
         pick.append(c_[np.argsort(-num[c_])[:most]])
     print("before the wall: pictures", int(ok.sum()), "of", len(ok), "scale %.4f" % k, "centres off cm", np.round(100 * np.percentile(e[ok], [50, 90]), 1), "slid along it", int(slid.sum()), "points on it", len(pick[0]), "in its mirror", len(pick[1]))
+    if len(pick[0]) + len(pick[1]) < 30:
+        open(w + "/wall.refused", "w").close()
+        raise SystemExit(print("too little of the wall to go by"))
     new_ = np.full(len(Y), -1)
     new_[pick[0]], new_[pick[1]] = np0 + np.arange(len(pick[0])), np0 + len(pick[0]) + np.arange(len(pick[1]))
     see = np.c_[see[:, :2], see[:, 3:5] - 0.5, new_[see[:, 2].astype(int)]]
@@ -311,6 +314,7 @@ def marks(x):  # where the phone's own marks should appear, in the front and the
 
 by_face = pairs(Z, sides, G, cams, LENS) if have and "face=0" not in sys.argv else (np.zeros(0, int), np.zeros((0, 3)), np.zeros((0, 3)))
 hi, half, HALF_ = few(*by_face[:2], m if have else np.zeros(3))  # half way between the face and its image stands the mirror
+IMAGE = 0.12  # how far off the face's image may lie, of the way between the two
 SP = 0.001
 LOOSE = next((float(a[6:]) for a in sys.argv if a.startswith("loose=")), 1.0)  # how much less a point of the wall counts than one of the room
 less_d, less_v = np.where(np.arange(len(ci)) < nd0, 1.0, 1 / LOOSE)[:, None], np.where(np.arange(len(cj)) < nv0, 1.0, 1 / LOOSE)[:, None]
@@ -715,6 +719,11 @@ if WALL:
     if ((px_ > np.maximum(1.3 * px0, px0 + 1.0)) & told).any():
         open(w + "/wall.refused", "w").close()
         raise SystemExit(print("the wall does not go with the rest: left out"))
+    was_ = np.load(w + "/poses.npz")  # as it was without the wall
+    f_ = was_["C"][0][by_face[0]] if len(hi) else None
+    if len(hi) and agrees(st[by_face[0], :3], *by_face[1:], q, dd) > max(IMAGE, 2 * agrees(f_, *by_face[1:], was_["mirror"][:3], was_["mirror"][3])):
+        open(w + "/wall.refused", "w").close()
+        raise SystemExit(print("the wall puts the face's image where it is not: left out"))
     X = X[:np0]
 else:
     np.savez(w + "/tied.npz", x=x, is_led=is_led, px=px_)
@@ -856,7 +865,7 @@ if have:
     if len(I_):
         off_ = agrees(st[I_, :3], h_, g_, q, dd)
         print("the face seen both ways in", len(I_), "pictures, its image off by a share of", round(off_, 3))
-        if len(I_) >= 15 and off_ < 0.12:
+        if len(I_) >= 15 and off_ < IMAGE:
             sure = max(sure, 0.5)
 q_["sure"] = sure
 np.savez(w + "/poses.npz", **q_)

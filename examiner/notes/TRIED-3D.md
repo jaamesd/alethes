@@ -821,7 +821,7 @@ From the front the person looked right, and from the side torn: gaps, flecks of 
 - **Skin on the shirt.** Pieces of the shirt behind an arm that lay a little off took its colour. The body keeps near its learned colour now, once that has the film's light: over patches of 12 cm, and one light for each whole hand. Over 3 cm fingers came out in the colour of what they were held before.
 - **Dropped on the way to the page.** `netexport.py` left out what no picture had been taken towards, which is what the learned person is for, and moved fingers by up to 5 cm onto the phone. Neither is done to a whole person.
 - **Cutting a piece in four** drew it 33 to 76 % off what it was, depending on how solid. Wider parts with less in each are 16 to 23 % off for all but the most solid.
-- **A bare chest** is left as filmed, and so is one that cannot be told. Told by the colour of face and chest: 0.05 apart when bare, 0.43 and 0.68 in a shirt, limit 0.25.
+- **A bare chest** gets no learned person: no model makes up an unclothed body, and the pictures alone make it, as before. Nor does one that cannot be told. Told by the colour of face and chest: 0.05 apart when bare, 0.43 and 0.68 in a shirt, limit 0.25. Learned head and arms on a filmed trunk covered 0.81 of the person, where 0.98 is usual.
 
 ## A shirt taken for a finger on the lens
 

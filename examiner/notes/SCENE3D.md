@@ -40,7 +40,7 @@ The phone has a camera on each side, so in front of a mirror nearly every instan
    **A whole person to start from** (`pick`, `person`, `drawface`, `facemarks`, `dress`). `pick` chooses up to 15 pictures by itself: sharp, unlike each other, with everything but the person cut away, and the head
    too where the phone hides much of it. LHM++ (Alibaba, code Apache-2.0, weights non-commercial) makes a whole person from them. `dress` lays that person on the skeleton at rest, limb by limb and finger by finger, and turns, sizes and draws its
    head to the 468 face marks measured in the film. **What no picture shows, the back and the far sides mostly, is then this model's guess**, no longer a flat fill. Nothing is made up below the lowest skin that was filmed, nor below the hips. Where
-   the chest was filmed bare, or cannot be told, the trunk is left as filmed. A face the examination found flat gets none of this. If a step fails, or without `.venv-person`, the body is made from the pictures alone, as before.
+   the chest was filmed bare, or cannot be told, there is no learned person. A face the examination found flat gets none of this. If a step fails, or without `.venv-person`, the body is made from the pictures alone, as before.
 4. **`net`** fits the person as Gaussians carried by 1700 nodes, 400 of them on the face and 400 on the hands, each with its own path and held to its neighbours, drawn with metal-gauss
    (MIT). They start where the skeleton takes them, or as the whole person above, whose pieces may then move 4 mm (6 on the head) and take on a little other colour; from random sides a copy of that person
    as it came holds what the cameras never see. Hands count five times in the pictures

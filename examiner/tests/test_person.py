@@ -7,7 +7,7 @@ from scipy.spatial.transform import Rotation as Ro
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path[:0] = [HERE, os.path.join(HERE, "scene")]
-from dress import AXES, FINGER, LIMB, bare, filmed, finer, joints, own_head, similar
+from dress import AXES, FINGER, LIMB, bare, finer, joints, own_head, similar
 from pick import H, W, fit, outline, spread
 
 fails = 0
@@ -82,9 +82,6 @@ expect("a shirt is told from a bare chest, in the light and in shade", not bare(
 none = skin([30, 90, 60])
 none["tone"][:200] = 0
 expect("with no face to go by it counts as bare, and nothing is made up", bare(none))
-own = filmed(skin([62, 44, 35]), np.arange(n) < 300)
-flat = Ro.from_quat(own["q"][:, [1, 2, 3, 0]]).as_matrix()[:, :, 2]
-expect("what was filmed becomes flat pieces along the skin, and neither head nor arms are among them", len(own["x"]) == 100 and np.abs(np.abs(flat[:, 1]) - 1).max() < 1e-6 and np.allclose(own["c"][0], [62, 44, 35]))
 
 # pictures
 im = fit(np.zeros((300, 90, 3), np.uint8))

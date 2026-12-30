@@ -13,7 +13,6 @@ sys.path.insert(1, os.path.join(os.path.dirname(sys.path[0]), "third_party", "me
 import cv2
 import numpy as np
 from scene.split import heads
-from scipy.spatial import cKDTree
 from scipy.spatial.transform import Rotation as Ro
 
 C0 = 0.28209479177387814
@@ -213,19 +212,6 @@ def bare(skin):
     return not np.linalg.norm(face / face.mean() - chest / chest.mean()) >= 0.25  # not known counts as bare
 
 
-def filmed(skin, trunk):
-    """What was filmed of the trunk's own skin, as flat pieces that lie along it. trunk: which places of skin.npz are of it"""
-    tone = skin["tone"].sum(1)
-    ok = trunk & ~skin["head"] & (tone[:, 3] > 0)
-    x, n = skin["x"][ok].astype(float), skin["n"][ok].astype(float)
-    up = np.where(np.abs(n[:, 2:]) < 0.9, [[0.0, 0, 1]], [[1.0, 0, 0]])
-    u = np.cross(up, n)
-    u /= np.linalg.norm(u, axis=1, keepdims=True)
-    q = Ro.from_matrix(np.stack([u, np.cross(n, u), n], 2)).as_quat()[:, [3, 0, 1, 2]]
-    m = len(x)
-    return dict(x=x, q=q, s=np.tile([0.004, 0.004, 0.0012], (m, 1)), a=np.full(m, 0.9), c=tone[ok, :3] / tone[ok, 3:], head=np.zeros(m), hand=np.zeros(m, bool), trunk=np.ones(m, bool))
-
-
 if __name__ == "__main__":
     w = os.path.abspath(sys.argv[1])
     src = w + "/views"
@@ -240,18 +226,9 @@ if __name__ == "__main__":
         P["x"], P["q"], P["s"], off = own_head(P["x"], P["q"], P["s"], P["head"], mine[ok], its[ok], at["neck"])
         print("face marks", int(ok.sum()), "off by mm before each is drawn over", round(1000 * float(np.median(off)), 1), "worst tenth", round(1000 * float(np.percentile(off, 90)), 1))
     skin = np.load(src + "/skin.npz")
-    of_trunk = P["trunk"][cKDTree(P["x"]).query(skin["x"])[1]]
-    keep = np.ones(len(P["x"]), bool)
     # nothing is made up below what was filmed, nor below the hips
-    keep &= ~P["trunk"] | (P["x"][:, 2] > max(float(np.percentile(skin["x"][:, 2], 0.5)) - 0.03, at["hips"][2] + 0.02))
-    if undressed := bare(skin):  # no model makes up an unclothed body: what was filmed of it, and no more
-        keep &= ~P["trunk"] | (P["head"] > 0.3) | (P["x"][:, 2] > at["neck"][2])
-        print("a bare chest, or none to be seen: the trunk is left as filmed")
+    keep = ~P["trunk"] | (P["x"][:, 2] > max(float(np.percentile(skin["x"][:, 2], 0.5)) - 0.03, at["hips"][2] + 0.02))
     P = {k: v[keep] for k, v in P.items()}
-    if undressed:
-        own = filmed(skin, of_trunk)
-        above = own["x"][:, 2] > at["hips"][2] + 0.02
-        P = {k: np.concatenate([v, own[k][above]]) for k, v in P.items()}
     for most in (0.004, 0.0025):  # the head first of all
         part = P["head"] > 0.5 if most < 0.004 else np.ones(len(P["x"]), bool)
         *new, j = finer(*(P[k][part] for k in "xqsa"), most)

@@ -13,6 +13,7 @@ import glob
 from concurrent.futures import ThreadPoolExecutor
 
 import cv2
+import dress
 import numpy as np
 from lay import HEAD
 from scene.split import kept_out
@@ -57,6 +58,8 @@ def spread(rows, many):
 if __name__ == "__main__":
     w = os.path.abspath(sys.argv[1])
     src = w + "/views"
+    if dress.bare(np.load(src + "/skin.npz")):  # no model makes up an unclothed body
+        raise SystemExit("a bare chest, or none to be seen")
     V, B = dict(np.load(src + "/views.npz", allow_pickle=True)), Body(src + "/body.npz")
     own = B.b[np.arange(len(B.b)), B.w.argmax(1)]
     head = np.flatnonzero(np.array([n.startswith(HEAD) for n in B.names])[own])
