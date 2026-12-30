@@ -852,5 +852,10 @@ little coarser, the nose a little clearer, shirt and arms the same.
 **A black watch as a brown patch.** What keeps skin from taking the shirt's colour held it also from going dark. Darker keeps the hue, so 0.6 is allowed instead of 0.12: 22.85 to 23.89 dB in the glass, and a watch where the patch was. Dark fingertips
 came with it, like painted nails: what is dark at a finger's edge is the phone or the gap behind it. The hands keep 0.12, the wrist does not: the tips are clean, 23.89 to 23.69 and 24.00 to 24.24 dB, and the watch is still black.
 
+**A frayed face from the side.** Both cameras look at a face from the front. Cheeks, nose and temples are filmed at a slant, and there the fit had every freedom: it smeared, darkened and frayed them, and no kept-out picture told, as those look from the front too.
+How much of a piece was seen counts by how squarely now: from 0 at 70 degrees off to whole at 46. Seen little so, a piece keeps to within 2 mm of the learned form and near its colour, and is taught as if not filmed. The front stays as sharp, the cheeks are clean and
+the shirt loses its dark specks. It costs 0.0 to 0.7 dB in kept-out pictures, over five recordings. A limit on colour alone (0.15 or 0.3) left the spots and the frayed nose. Counting only squareness, without teaching, helped half as much. Colours that stand alone among
+their neighbours, painted over in the learned person, changed nothing to be seen.
+
 **A finger on the lens, the check left as it is.** The sharpness of a rim is told less surely the weaker its contrast. A smaller constant made that even, and at once put a soft fingertip (3.13) beside a weak hard edge (3.09). As it is they stand at 2.59 and 2.70.
 A weak edge that keeps its place in every picture of a hand-held film was not met in any recording.

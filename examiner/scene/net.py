@@ -12,7 +12,7 @@ sys.path[0] = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(1, os.path.join(sys.path[0], "scene"))
 import os, sys, json, math, time, numpy as np, cv2, torch, torch.nn.functional as F
 from scipy.spatial import cKDTree
-from scene.split import hands_shown, heads, kept_out, tinted
+from scene.split import believed, hands_shown, heads, kept_out, tinted
 from scipy.spatial.transform import Rotation as Ro
 sys.path.insert(1, os.path.join(os.path.dirname(sys.path[0]), "third_party", "metal-gauss"))
 from metal_gauss.metal_backend import render as raster
@@ -189,6 +189,10 @@ class Held:  # a learned person has its form already: the pictures may move its 
         if BODY is None: return np.full(len(x), .6)
         return .6 - .5 * BODY.share(BODY.tree, x.cpu().numpy().astype(float))[0][:, [q.startswith(("finger", "metacarpal")) for q in BODY.names]].sum(1)
 
+    def trust(s, squarely):  # what the pictures saw only at a slant they smear: there the form and colour it came with count for more
+        f = believed(squarely)[:, None]; head = X((WHOLE["head"] > .5).astype(np.float32))[:, None] > 0
+        for k, least, most in (("far", .002, s.far), ("dark", torch.where(head, .15, s.tint), torch.where(head, 1., s.dark)), ("tint", torch.where(head, .1, s.tint), s.tint)): setattr(s, k, least + (most - least).clamp_min(0) * f)
+
     @torch.no_grad()
     def __call__(s):
         d = Pe["means"][:nP] - s.x; Pe["means"][:nP] = s.x + d * (s.far / d.norm(dim=1, keepdim=True).clamp_min(1e-9)).clamp(max=1)
@@ -304,13 +308,15 @@ class Unfilmed:
     """The learned person as it came, moved as the person moves. Seen from where no camera was it says what the pictures do not: the form everywhere, the colour of what they never showed."""
 
     def __init__(s):
-        s.G = {k: v[:nP].detach().clone() for k, v in Pe.items() if k != "seg"}; s.hold = hold.clone(); s.colour, s.learned = s.G["sh"][:, 0] * C0 + .5, False; s.rng = np.random.default_rng(1); s.shown = torch.zeros(nP, device=dev)
+        s.G = {k: v[:nP].detach().clone() for k, v in Pe.items() if k != "seg"}; s.hold = hold.clone(); s.colour, s.learned = s.G["sh"][:, 0] * C0 + .5, False; s.rng = np.random.default_rng(1); s.shown, s.squarely = torch.zeros(nP, device=dev), torch.zeros(nP, device=dev)
         for q in train[::2]:
             if not hasP[q]: continue
-            c = s.colour.clone().requires_grad_(True); y, r, a, b = s.at(int(V["i"][q])); Q = unit(qv[q]); R = mat(Q); rgb = raster((y - Cv[q]) @ R.T, mul(Q.expand(len(y), 4), r), a, b, ((c - .5) / C0)[:, None], X_K(V["K"][q], .5), eye, W // 2, H // 2, sh_degree=0, near=.08, far=100.)[0]
-            _, pm, u = truth(q, .5); (rgb.sum(-1) * u * (pm > .5)).sum().backward(); s.shown += c.grad.abs().sum(1) / 3
-        size = s.G["log_scales"].exp().sort(1).values; s.shown /= (size[:, 1] * size[:, 2] / .004 ** 2).clamp_min(.2)  # a large piece fills more pixels, and is no better known for it
-        s.new = 1 / (1 + (s.shown / 3) ** 2); print("of the learned person never filmed %.2f" % float((s.new > .5).float().mean()), flush=True)
+            c = s.colour.clone().requires_grad_(True); y, r, a, b = s.at(int(V["i"][q])); Q = unit(qv[q]); R = mat(Q)
+            with torch.no_grad(): square = ((F.cosine_similarity(rot(moved(s.G["means"], s.G["quats"], s.hold, int(V["i"][q]))[2], nrm[:nP]), Cv[q] - y) - .35) / .35).clamp(0, 1)
+            rgb = raster((y - Cv[q]) @ R.T, mul(Q.expand(len(y), 4), r), a, b, ((c - .5) / C0)[:, None], X_K(V["K"][q], .5), eye, W // 2, H // 2, sh_degree=0, near=.08, far=100.)[0]
+            _, pm, u = truth(q, .5); (rgb.sum(-1) * u * (pm > .5)).sum().backward(); g_ = c.grad.abs().sum(1) / 3; s.shown += g_; s.squarely += g_ * square
+        size = s.G["log_scales"].exp().sort(1).values; area = (size[:, 1] * size[:, 2] / .004 ** 2).clamp_min(.2); s.shown /= area; s.squarely /= area  # a large piece fills more pixels, and is no better known for it
+        s.new = 1 - believed(s.squarely); print("of the learned person never filmed %.2f, nor squarely %.2f" % (float((s.shown < 3).float().mean()), float((s.new > .5).float().mean())), flush=True)
 
     @torch.no_grad()
     def at(s, i):
@@ -348,6 +354,7 @@ class Unfilmed:
 X_K = lambda K, sc: torch.tensor(np.diag([sc, sc, 1.]) @ np.array(K, float), dtype=torch.float32)
 hasP = {q: float((PM[q] > 127).float().mean()) > .004 for q in range(N)}
 TEACH = Unfilmed() if WHOLE is not None and o["side"] else None
+if TEACH is not None and BODY is not None: HELD.trust(TEACH.squarely)
 if TEACH is not None:
     f_ = [WHOLE["head"] > .5] + [WHOLE["hand"] & ((WHOLE["x"][:, 0] > 0) == a) for a in (True, False)] + [WHOLE["x"][:, 2] > .15]; TEACH.close = [X(np.random.default_rng(0).choice(np.flatnonzero(a if a.any() else np.ones(len(a), bool)), 400)).long() for a in f_]
 for it in range(1, steps + 1):
