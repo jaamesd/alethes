@@ -21,7 +21,7 @@
 <p class="by">James Deng, December 2026. <a href="https://github.com/jaamesd/alethes">Source code</a></p>
 </header>
 
-<nav aria-label="Sections"><a href="#concept">Core concept</a><a class="sub" href="#compute">Creating asymmetry</a><a class="sub" href="#limit">Exploiting asymmetry</a><a href="#security">Security and privacy</a><a class="sub" href="#notaries">Independent notaries</a><a class="sub" href="#funding">A market for notaries</a><a class="sub" href="#signing">The case against trusted hardware</a><a class="sub" href="#context">Out-of-context footage</a><a class="sub" href="#privacy">Privacy advantages</a><a href="#checking">Offline verification</a><a class="sub" href="#prompts">Prompted actions</a><a class="sub" href="#checks">Detection methods</a><a class="sub" href="#audits">Random audits</a><a class="sub" href="#market">A market for detectors</a><a href="#demo">Working demo</a><a href="#options">Implementation options</a><a class="sub" href="#gnss">Randomness from GNSS</a><a class="sub" href="#several">Several cameras, projectors and beacons</a><a class="sub" href="#light">Modeling light</a></nav>
+<nav aria-label="Sections"><a href="#concept">Core concept</a><a class="sub" href="#compute">Creating asymmetry</a><a class="sub" href="#limit">Exploiting asymmetry</a><a href="#security">Security and privacy</a><a class="sub" href="#notaries">Independent notaries</a><a class="sub" href="#funding">A market for notaries</a><a class="sub" href="#signing">Trusted hardware is not enough</a><a class="sub" href="#context">Out-of-context footage</a><a class="sub" href="#privacy">Privacy advantages</a><a href="#checking">Offline verification</a><a class="sub" href="#prompts">Prompted actions</a><a class="sub" href="#checks">Detection methods</a><a class="sub" href="#audits">Random audits</a><a class="sub" href="#market">A market for detectors</a><a href="#demo">Working demo</a><a href="#options">Implementation options</a><a class="sub" href="#gnss">Randomness from GNSS</a><a class="sub" href="#several">Several cameras, projectors and beacons</a><a class="sub" href="#light">Modeling light</a></nav>
 
 <p>A few years ago, as deepfakes became easy to make, there was a lot of talk about fake news and how to safeguard trust in photographic evidence. The worry was that if the public had no easy way to tell real from fake, we’d retrogress to a premodern evidentiary culture, where what counted as true came down to eyewitness testimony, hearsay and who you trusted rather than hard evidence.</p>
 <p>But why did people trust photos more before? Because the editing tools weren’t as good. Edits took more time and looked worse, so you didn’t have to look that closely to spot a fake. If we could constrain how much time there was to make a picture, we’d get that advantage back even if the tools get better.</p>
@@ -71,7 +71,7 @@
 
 <p>The window helps decide how much checking a video needs. Frames with shorter windows should score higher, and the lower the score, the more the other checks have to show. A cutoff wouldn’t work, because a slow connection lengthens the window of a real video, and a fast attacker can get a short one. Every delay has to count, or an attacker could hold back hashes and blame the network.</p>
 
-<p>A short window should also mean fewer false alarms. When a detector finds something odd, the slower ways of faking it are already ruled out, so a harmless cause becomes more likely.</p>
+<p>A short window should also mean fewer false alarms. A rushed fake should leave larger mistakes, so detectors can ignore the small oddities that real videos have too.</p>
 
 <h2 id="security">Security and privacy</h2>
 
@@ -106,7 +106,7 @@
 
 <p>A notary that lives off the people it signs for might be tempted to do one of them a favor. But the verifier chooses which notaries count, so one that’s caught backdating would lose the rest of its customers. Payments could also reveal who is filming, unless they’re made with prepaid tokens that can’t be traced back to the buyer <a class="ref" href="#r8">[8]</a>.</p>
 
-<h3 id="signing">The case against trusted hardware</h3>
+<h3 id="signing">Trusted hardware is not enough</h3>
 
 <p>Cameras from Nikon, Sony, Google and Apple sign photos with a key stored in the device. But whoever wants to fake a photo also owns the camera, and can take as long as they like to extract the key, or to get the camera to sign a picture it never took. You also have to trust the manufacturer, which a government can put pressure on. Early on, as I remember it, Sony insisted on designing its own cryptographic algorithms, not just its own implementation of standard ones, which didn’t inspire confidence.</p>
 
@@ -137,7 +137,7 @@
 
 <p>The most common misleading pictures are real, but shown with a false claim about when or where they were taken <a class="ref" href="#r13">[13]</a>. Footage of the war in Syria was shared as new footage from Gaza <a class="ref" href="#r14">[14]</a>, a 2015 explosion in China as a Russian airstrike on Ukraine <a class="ref" href="#r15">[15]</a>, and a year-old video of a blizzard in Japan as Lake Tahoe <a class="ref" href="#r16">[16]</a>. Alethes shows when each frame was finished, so an old video can’t simply be signed as new. Someone could still film it off a screen, but then the pattern falls on the screen and not on the scene, and <a href="#checks">other checks</a> have to catch that.</p>
 
-<p>The place is easier to fake. The iPhone app can sign the phone’s location, so nobody who reposts the video can change or remove it unnoticed, but whoever controls the phone can still fake it. The app also records the air pressure, which the verifier compares with nearby weather stations but doesn’t score yet, and the hum of the power grid, which could be compared with a log of the grid’s frequency <a class="ref" href="#r17">[17]</a>.</p>
+<p>The place is easier to fake. The iPhone app can sign the phone’s location, so nobody who reposts the video can change or remove it unnoticed, but whoever controls the phone can still fake it. A raw recording of <a href="#gnss">satellite signals</a> would be harder to fake, because the encrypted ones can’t be predicted and their timing depends on where they’re received. The app also records the air pressure, which the verifier compares with nearby weather stations but doesn’t score yet, and the hum of the power grid, which could be compared with a log of the grid’s frequency <a class="ref" href="#r17">[17]</a>.</p>
 
 <p>Real footage can also mislead through what’s left out. If an outlet published the original frames of its edit and the signed hashes of the whole interview, anyone could see how much is missing, where, and in which order it was filmed. Long term, I’d like viewers to expect this from news media.</p>
 
