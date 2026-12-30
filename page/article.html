@@ -39,9 +39,11 @@
 <figure class="wide" id="whole"><!--WHOLE-->
 <figcaption><b>Figure 2.</b> The whole loop. Filled blocks are hashes, outlined ones are signatures.</figcaption></figure>
 
+<p>Light a scene with distributed randomness, film it, and get each frame time-notarized. This creates a verifiable time window in which the frame was made. A short window could make convincing fakes infeasible without impairing real recordings.</p>
+
 <p>The pattern comes from a hash of public random values, and can be a QR code, colored light or a grid of dots. Some of the values come from servers called notaries, which publish new ones many times a second, and others come less often from independent sources such as drand, the NIST beacon and blockchains. Nobody can know the pattern before all its values are out, so any frame that contains it was finished after that. Colored light and dots fall on the scene itself, so the rest of the frame can be checked against them.</p>
 
-<p>The notaries sign the hash of the frame together with the time, which shows that it was finished by then. These two limits are the frame’s temporal provenance. The time between them, from the newest notary value in the pattern to the signature, is its window, and the shorter that is, the harder the frame was to fake.</p>
+<p>The notaries sign the hash of the frame together with the time, which shows that it was finished by then. These two limits are the frame’s temporal provenance. The time between them, from the newest notary value in the pattern to the signature, is its window.</p>
 
 <p>Each hash includes the one before it, and each new pattern depends on frames that were already signed, so it shows if anyone changes or reorders frames, or cuts any out of the middle. Recompressing the video changes the hashes too, so only the original file can be verified.</p>
 
