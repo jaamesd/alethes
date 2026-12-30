@@ -42,7 +42,10 @@ check(JSON.stringify(inGlass([0.5, 2, 0.1, 0, 2, 1, 0.5, 1, 1, 0.5])) === "[[1,0
 check(JSON.stringify(inGlass([0.5, 2, 0.1, 0, 2, 1, 0.5, 1, 1, 0.5, 0.4, 0.3, 0.2])) === "[[1,0.5,0.25],[2,2,1],0.1,0,[0.4,0.3,0.2]]", "and the newest has the body's own light last");
 {
   const kinds = [[0.8, 0.5, 0.4], [0.06, 0.05, 0.05], [0.45, 0.45, 0.44]], of = [...Array(30).fill(0), ...Array(10).fill(1), 2]; // skin, hair, a piece of wall
-  const g = { rooms: 0, heads: of.length, xyz: Float32Array.from(of.flatMap((_, i) => [0.001 * i, -0.6, 0])), size: new Float32Array(4 * of.length).fill(0.5), paint: Float32Array.from(of.flatMap((k) => [...kinds[k], 1])), facing: new Float32Array(4 * of.length) };
+  const made = (of, crown = of.length) => ({ rooms: 0, heads: of.length, crown, xyz: Float32Array.from(of.flatMap((_, i) => [0.001 * i, -0.6, 0])), size: new Float32Array(4 * of.length).fill(0.5), paint: Float32Array.from(of.flatMap((k) => [...kinds[k], 1])), facing: new Float32Array(4 * of.length) }), g = made(of), filled = made([...Array(4).fill(0), ...Array(12).fill(1)], 4);
+  check(strays(filled) === 0, "hair that was filled in says nothing about what was filmed");
+  const pale = made([...Array(12).fill(1), ...Array(4).fill(0)], 12);
+  check(strays(pale) === 0 && pale.facing.every((v) => !v), "nor is it judged by it");
   check(strays(g) === 1 && g.facing[4 * 40 + 3] > 0.8, "grey among skin at the hairline is background, skin and hair are not");
 }
 {

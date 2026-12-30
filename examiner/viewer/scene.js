@@ -26,7 +26,7 @@ precision highp float; precision highp sampler2D;
 uniform sampler2D where, size, turn, paint, shapes, facing, lamps; uniform mat3 shone; uniform vec4 lamp, wall;
 uniform vec4 qc, qh, qt, qg; uniform vec3 cc, th, tt, tg; uniform vec2 arm;
 uniform float coef[SHAPES]; uniform vec3 gain[3], lift[3];
-uniform vec4 lens; uniform vec2 film; uniform float px, there, metre; uniform int rooms, heads, backs;
+uniform vec4 lens; uniform vec2 film; uniform float px, there, metre; uniform int rooms, heads, backs, crown;
 uniform sampler2D nodes; uniform ivec2 rows; uniform float between, aside; uniform ivec2 held;
 in vec2 corner; in uint id;
 out vec2 at; out vec4 colour;
@@ -38,7 +38,7 @@ void main() {
   gl_Position = vec4(0, 0, 2, 1);
   mat3 bent = mat3(1.); float fill = 1.;
 #ifdef NODES
-  if (i >= backs) s.w *= aside; // what fills a head no camera saw from the side
+  if (i >= backs || (i >= crown && i < heads)) s.w *= aside; // what fills a head no camera saw from the side
   if (i >= heads) { // four small rigid pieces of the body carry each piece, by how near it lies to them at rest
     int j = i - rooms, k = j % 170; vec4 ni = texelFetch(shapes, ivec2(SHAPES * k, j / 170), 0), nw = texelFetch(shapes, ivec2(SHAPES * k + 1, j / 170), 0), whole = vec4(0); vec3 y = vec3(0);
     for (int n = 0; n < 4; n++) {
@@ -243,7 +243,7 @@ function unpack(bin, s) {
     }
     at += p.size;
   }
-  const g = { rooms, heads, n, tall, deep, where, size, turn, paint, shapes, xyz, follow, grip, facing, lamps };
+  const g = { rooms, heads, crown: heads - (s.body ? s.person.back ?? 0 : 0), n, tall, deep, where, size, turn, paint, shapes, xyz, follow, grip, facing, lamps };
   if (net) carried(g, s, new Int16Array(bin.slice(at + at % 2)));
   return g;
 }
@@ -308,12 +308,12 @@ function tidy(g, s) {
 function strays(g) {
   const CELL = 0.05, cells = new Map(), light = (i) => (g.paint[4 * i] + g.paint[4 * i + 1] + g.paint[4 * i + 2]) / 3, warm = (i) => g.paint[4 * i] - g.paint[4 * i + 2];
   const at = (i, k) => Math.floor(g.xyz[3 * i + k] / CELL) + 512, key = (x, y, z) => (x * 1024 + y) * 1024 + z;
-  for (let i = g.rooms; i < g.heads; i++) {
+  for (let i = g.rooms; i < g.crown; i++) {
     if (g.size[4 * i + 3] < 0.1) continue;
     const c = key(at(i, 0), at(i, 1), at(i, 2)); let list = cells.get(c); if (!list) cells.set(c, list = []); if (list.length < 40) list.push(i);
   }
   let found = 0;
-  for (let i = g.rooms; i < g.heads; i++) {
+  for (let i = g.rooms; i < g.crown; i++) {
     const [x, y, z] = g.xyz.subarray(3 * i, 3 * i + 3);
     if (y > -0.35 && Math.abs(x) < 0.36 && z < 0.2) continue; // the face itself: eyes, teeth and glasses glint
     const round = [], a = at(i, 0), b = at(i, 1), c = at(i, 2);
@@ -527,7 +527,7 @@ export async function openScene(canvas, base, told, signal) {
   gl.enableVertexAttribArray(corner); gl.vertexAttribPointer(corner, 2, gl.FLOAT, false, 0, 0);
   gl.vertexAttribDivisor(id, 1);
   gl.disable(gl.DEPTH_TEST); gl.depthMask(false); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-  gl.uniform1i(u("rooms"), g.rooms); gl.uniform1i(u("heads"), g.heads); gl.uniform1i(u("backs"), g.n - (s.body?.back ?? 0));
+  gl.uniform1i(u("rooms"), g.rooms); gl.uniform1i(u("heads"), g.heads); gl.uniform1i(u("backs"), g.n - (s.body?.back ?? 0)); gl.uniform1i(u("crown"), g.crown);
   const loc = Object.fromEntries(["qc", "qh", "qt", "cc", "th", "tt", "coef", "gain", "lift", "lens", "film", "px", "there", "metre", "qg", "tg", "arm", "shone", "lamp", "wall", "rows", "between", "aside", "held"].map((k) => [k, u(k)]));
   const on = Object.fromEntries(["qc", "qp", "lens", "cc", "cp", "middle", "film", "reach", "z", "face", "near", "mirror", "there", "top", "bottom", "codes", "coded", "led", "glow", "rim"].map((k) => [k, gl.getUniformLocation(body, k)]));
   const coded = squares(gl, s.phone, made);
