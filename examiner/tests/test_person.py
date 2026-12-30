@@ -44,6 +44,8 @@ off = [np.linalg.norm(to[j + side] - at[b + s]) for side, s in ((0, ".L"), (1, "
 expect("each arm bone begins where the body's does", max(off) < 1e-9, max(off))
 off = [np.linalg.norm(to[j + 15 * side + k] - at[f"finger{f}-{k + 1}{s}"]) for side, s in ((0, ".L"), (1, ".R")) for j, f in FINGER.items() for k in range(3)]
 expect("and each finger bone", max(off) < 1e-9, max(off))
+F = [j + 15 * side + k for side in (0, 1) for j in FINGER for k in (0, 1)]
+expect("a knuckle is one place for the bones on both its sides", max(np.linalg.norm(T[j, :, :3] @ (J[j + 1] @ AXES.T) + T[j, :, 3] - to[j + 1]) for j in F) < 1e-9)
 elbow = [np.linalg.norm(T[16 + i, :, :3] @ (J[18 + i] @ AXES.T) + T[16 + i, :, 3] - to[18 + i]) for i in (0, 1)]
 expect("the upper arm ends at the elbow, though the body's is longer", max(elbow) < 1e-9, max(elbow))
 expect("no part is turned inside out", (np.linalg.det(T[:, :, :3]) > 0).all())
@@ -62,9 +64,14 @@ expect("the marks come to lie on the person's own", np.median(np.linalg.norm(y[3
 expect("what is far from the head stays", np.linalg.norm(y[300] - x[300]) < 1e-3 and abs(s[300, 0] - 0.004) < 1e-9)
 
 # pieces cut in four cover what the one did
-x, s, j = finer(np.zeros((2, 3)), np.tile([1.0, 0, 0, 0], (2, 1)), np.array([[0.010, 0.008, 0.001], [0.002, 0.002, 0.001]]), 0.004)
+x, s, a_, j = finer(np.zeros((2, 3)), np.tile([1.0, 0, 0, 0], (2, 1)), np.array([[0.010, 0.008, 0.001], [0.002, 0.002, 0.001]]), np.array([0.5, 0.9]), 0.004)
 one = x[j == 0]
 expect("only the large one is cut", (j == 1).sum() == 1 and len(one) > 1 and np.sort(s, 1)[:, 1].max() < 0.008, len(one))
+u = np.stack(np.meshgrid(*[np.linspace(-0.02, 0.02, 41)] * 2), 2).reshape(-1, 2)
+through = lambda x, s, a: 1 - np.prod([1 - o * np.exp(-0.5 * (((u - p[:2]) / k[:2]) ** 2).sum(1)) for p, k, o in zip(x, s, a)], 0)
+was = through([np.zeros(3)], [np.array([0.010, 0.008])], [0.5])
+gone = np.sqrt(((through(one, s[j == 0], a_[j == 0]) - was) ** 2).sum() / (was**2).sum())
+expect("they let as much light through as the one did", gone < 0.22 and a_[j == 1] == 0.9, round(float(gone), 3))
 expect("its parts lie in its own plane, about its middle", np.abs(one[:, 2]).max() < 1e-9 and np.abs(one.mean(0)).max() < 1e-9)
 
 # a shirt, and none
@@ -74,10 +81,10 @@ skin = lambda chest: dict(x=at_, n=np.tile([0.0, -1, 0], (n, 1)), head=np.arange
 expect("a shirt is told from a bare chest, in the light and in shade", not bare(skin([30, 90, 60])) and bare(skin([62, 44, 35])) and bare(skin([20, 15, 12])))
 none = skin([30, 90, 60])
 none["tone"][:200] = 0
-expect("with no face to go by nothing is called bare", not bare(none))
-own = filmed(skin([62, 44, 35]))
+expect("with no face to go by it counts as bare, and nothing is made up", bare(none))
+own = filmed(skin([62, 44, 35]), np.arange(n) < 300)
 flat = Ro.from_quat(own["q"][:, [1, 2, 3, 0]]).as_matrix()[:, :, 2]
-expect("what was filmed becomes flat pieces along the skin, and the head is not among them", len(own["x"]) == 200 and np.abs(np.abs(flat[:, 1]) - 1).max() < 1e-6 and np.allclose(own["c"][0], [62, 44, 35]))
+expect("what was filmed becomes flat pieces along the skin, and neither head nor arms are among them", len(own["x"]) == 100 and np.abs(np.abs(flat[:, 1]) - 1).max() < 1e-6 and np.allclose(own["c"][0], [62, 44, 35]))
 
 # pictures
 im = fit(np.zeros((300, 90, 3), np.uint8))

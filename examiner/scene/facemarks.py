@@ -13,6 +13,8 @@ import numpy as np
 from checks.solid import solid
 
 src = os.path.join(os.path.abspath(sys.argv[1]), "views")
+if os.path.exists(src + "/face_marks.npy"):
+    os.remove(src + "/face_marks.npy")
 m = solid.FaceFinder()(cv2.imread(src + "/face.png"))
 if m is None:
     print("no face found")

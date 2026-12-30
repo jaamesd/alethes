@@ -13,6 +13,7 @@ sys.path.insert(1, os.path.join(os.path.dirname(sys.path[0]), "third_party", "me
 import cv2
 import numpy as np
 from scene.split import heads
+from scipy.spatial import cKDTree
 from scipy.spatial.transform import Rotation as Ro
 
 C0 = 0.28209479177387814
@@ -67,13 +68,15 @@ def joints(p, names, rest):
         H, h = onto(mine, its)
         T[arm[2]] = np.c_[H, h]
         for j, f in zip(first, FINGER.values()):
-            turn = H
+            turn, long = H, 1.0
             for k in range(3):
                 a = J[j + k + 1] - J[j + k] if k < 2 else J[j + 2] - J[j + 1]
                 here = at[f"finger{f}-{k + 1}{s}"]
                 b = at[f"finger{f}-{k + 2}{s}"] - here if k < 2 else b
                 turn = turn_to(turn @ a, b) @ turn
-                T[j + k] = np.c_[turn, here - turn @ J[j + k]]
+                long = np.linalg.norm(b) / np.linalg.norm(a) if k < 2 else long  # the tip as the joint before it
+                A = turn @ stretched(a, np.clip(long, 0.7, 1.4))
+                T[j + k] = np.c_[A, here - A @ J[j + k]]
     return T
 
 
@@ -169,20 +172,20 @@ def own_head(x, q, s, share, mine, its, neck):
     return w * y + (1 - w) * x, mixed / np.linalg.norm(mixed, axis=1, keepdims=True), s * (1 + (k - 1) * w), off
 
 
-def finer(x, q, s, most):
-    """Pieces larger than `most` across cut in four, in their own plane: a picture has more to say than one colour for each"""
+def finer(x, q, s, a, most):
+    """Pieces larger than `most` across cut in four, in their own plane, to look much as before: a picture has more to say than one colour for each"""
     big = np.sort(s, 1)[:, 1] > most
     order = np.argsort(-s[big], 1)
     axes = Ro.from_quat(q[big][:, [1, 2, 3, 0]]).as_matrix()
     n = np.arange(big.sum())
     u, v = (axes[n, :, order[:, k]] * s[big][n, order[:, k], None] for k in (0, 1))
-    parts = [x[big] + 0.55 * (i * u + j * v) for i in (-1, 1) for j in (-1, 1)]
+    parts = [x[big] + 0.6 * (i * u + j * v) for i in (-1, 1) for j in (-1, 1)]
     small = s[big].copy()
     for k in (0, 1):
-        small[n, order[:, k]] *= 0.62
+        small[n, order[:, k]] *= 0.7
     whole = np.flatnonzero(~big)
     j = np.r_[whole, np.tile(np.flatnonzero(big), 4)]
-    return np.concatenate([x[whole], *parts]), np.concatenate([s[whole], np.tile(small, (4, 1))]), j
+    return np.concatenate([x[whole], *parts]), np.concatenate([s[whole], np.tile(small, (4, 1))]), np.r_[a[whole], np.tile(1 - (1 - a[big]) ** 0.55, 4)], j
 
 
 FEET = [1, 2, 4, 5, 7, 8, 10, 11]
@@ -202,18 +205,18 @@ def read(src):
 
 
 def bare(skin):
-    """Whether the chest was filmed in the face's own colour. skin: skin.npz"""
+    """Whether the chest was filmed in the face's own colour, or cannot be told. skin: skin.npz"""
     tone = skin["tone"].sum(1)
     of = lambda m: np.median(tone[m, :3] / tone[m, 3:], 0) if m.sum() > 50 else np.full(3, np.nan)
     known = tone[:, 3] > 0
     face, chest = of(known & skin["head"]), of(known & ~skin["head"] & (np.abs(skin["x"][:, 0]) < 0.13) & (skin["x"][:, 2] > 0.1))
-    return bool(np.linalg.norm(face / face.mean() - chest / chest.mean()) < 0.25)
+    return not np.linalg.norm(face / face.mean() - chest / chest.mean()) >= 0.25  # not known counts as bare
 
 
-def filmed(skin):
-    """What was filmed of the skeleton's own skin below the head, as flat pieces that lie along it"""
+def filmed(skin, trunk):
+    """What was filmed of the trunk's own skin, as flat pieces that lie along it. trunk: which places of skin.npz are of it"""
     tone = skin["tone"].sum(1)
-    ok = ~skin["head"] & (tone[:, 3] > 0)
+    ok = trunk & ~skin["head"] & (tone[:, 3] > 0)
     x, n = skin["x"][ok].astype(float), skin["n"][ok].astype(float)
     up = np.where(np.abs(n[:, 2:]) < 0.9, [[0.0, 0, 1]], [[1.0, 0, 0]])
     u = np.cross(up, n)
@@ -237,19 +240,22 @@ if __name__ == "__main__":
         P["x"], P["q"], P["s"], off = own_head(P["x"], P["q"], P["s"], P["head"], mine[ok], its[ok], at["neck"])
         print("face marks", int(ok.sum()), "off by mm before each is drawn over", round(1000 * float(np.median(off)), 1), "worst tenth", round(1000 * float(np.percentile(off, 90)), 1))
     skin = np.load(src + "/skin.npz")
+    of_trunk = P["trunk"][cKDTree(P["x"]).query(skin["x"])[1]]
     keep = np.ones(len(P["x"]), bool)
     # nothing is made up below what was filmed, nor below the hips
     keep &= ~P["trunk"] | (P["x"][:, 2] > max(float(np.percentile(skin["x"][:, 2], 0.5)) - 0.03, at["hips"][2] + 0.02))
     if undressed := bare(skin):  # no model makes up an unclothed body: what was filmed of it, and no more
         keep &= ~P["trunk"] | (P["head"] > 0.3) | (P["x"][:, 2] > at["neck"][2])
-        print("a bare chest: the trunk is left as filmed")
+        print("a bare chest, or none to be seen: the trunk is left as filmed")
     P = {k: v[keep] for k, v in P.items()}
     if undressed:
-        own = filmed(skin)
-        P = {k: np.concatenate([v, own[k]]) for k, v in P.items()}
+        own = filmed(skin, of_trunk)
+        above = own["x"][:, 2] > at["hips"][2] + 0.02
+        P = {k: np.concatenate([v, own[k][above]]) for k, v in P.items()}
     for most in (0.004, 0.0025):  # the head first of all
         part = P["head"] > 0.5 if most < 0.004 else np.ones(len(P["x"]), bool)
-        x, s, j = finer(P["x"][part], P["q"][part], P["s"][part], most)
-        P = {k: np.concatenate([v[~part], x if k == "x" else s if k == "s" else v[part][j]]) for k, v in P.items()}
+        *new, j = finer(*(P[k][part] for k in "xqsa"), most)
+        new = dict(zip("xsa", new))
+        P = {k: np.concatenate([v[~part], new.get(k, v[part][j])]) for k, v in P.items()}
     np.savez(src + "/dressed.npz", **{k: v if v.dtype == bool else v.astype(np.float32) for k, v in P.items()})
     print("pieces", len(P["x"]), "of the head", int((P["head"] > 0.5).sum()))

@@ -149,7 +149,7 @@ def unseen():  # what is above the elbow is always there; a hand that no picture
         for k in np.flatnonzero(~SHOWN[:, j]): Pe["seg"][:nP, k] = torch.where(own, torch.full_like(Pe["seg"][:nP, k], -12.), Pe["seg"][:nP, k]); MAY[:nP, k] *= (~own).float()
     a = Pe["logit_opac"][:nP]; hid = MAY[:nP].amin(1) < 1; a[hid] = a[hid].clamp(max=5.); a[MAY[:nP].amax(1) < 1] = -9.  # else a hidden piece grows ever denser until it shows
 if WHOLE is not None: px, pc, px_all, ph_ = WHOLE["x"].astype(float), WHOLE["c"], WHOLE["x"], np.zeros(len(WHOLE["x"]), int)
-Rm, nR = cloud(rx, rc, o["room"], .03); Pe, nP = cloud(px, pc, o["person"], .008); sg = np.zeros((o["person"], S)); at = np.stack([cKDTree(px_all[ph_ == h]).query(px, distance_upper_bound=.02)[0] < .02 if (ph_ == h).sum() > .1 * len(ph_) else np.ones(len(px), bool) for h in range(S)], 1)
+o["person"] = max(o["person"], len(px)); Rm, nR = cloud(rx, rc, o["room"], .03); Pe, nP = cloud(px, pc, o["person"], .008); sg = np.zeros((o["person"], S)); at = np.stack([cKDTree(px_all[ph_ == h]).query(px, distance_upper_bound=.02)[0] < .02 if (ph_ == h).sum() > .1 * len(ph_) else np.ones(len(px), bool) for h in range(S)], 1)
 if WHOLE is not None:
     with torch.no_grad():
         for k_, v_ in dict(quats=WHOLE["q"], log_scales=np.log(WHOLE["s"].clip(3e-4, .02)), logit_opac=np.log(WHOLE["a"].clip(.01, .99) / (1 - WHOLE["a"].clip(.01, .99)))).items(): Pe[k_][:nP] = X(v_)
@@ -320,6 +320,7 @@ class Unfilmed:
     @torch.no_grad()
     def learn(s):  # its colours as the pictures have them: what was filmed nearby, of the same sort, says how far they are off
         known = (s.shown > 6).cpu().numpy(); x = s.G["means"].cpu().numpy(); c = s.colour.cpu().numpy(); own = (Pe["sh"][:nP, 0] * C0 + .5).cpu().numpy(); solid_ = (torch.sigmoid(Pe["logit_opac"][:nP]) > .3).cpu().numpy(); d, j = cKDTree(Pe["means"][:nP].cpu().numpy()[solid_]).query(x[known], 6, workers=-1)
+        if len(d) == 0 or (d[:, 0] < .01).sum() < 300: return  # too little was filmed to go by
         ok = d[:, 0] < .01; now = own[solid_][j[ok]].mean(1); was = c[known][ok];
         # over a wide patch, as light changes: over a narrow one, what lay behind a finger or an arm would colour it
         g_ = np.random.default_rng(0); few = g_.permutation(len(was))[:30000]; at_ = g_.permutation(nP)[:20000]; T = cKDTree(np.c_[x[known][ok][few] / .12, was[few] / .1]); _, j = T.query(np.c_[x[at_] / .12, c[at_] / .1], min(300, len(few)), workers=-1)
@@ -342,10 +343,10 @@ X_K = lambda K, sc: torch.tensor(np.diag([sc, sc, 1.]) @ np.array(K, float), dty
 hasP = {q: float((PM[q] > 127).float().mean()) > .004 for q in range(N)}
 TEACH = Unfilmed() if WHOLE is not None and o["side"] else None
 if TEACH is not None:
-    f_ = [WHOLE["head"] > .5] + [WHOLE["hand"] & ((WHOLE["x"][:, 0] > 0) == a) for a in (True, False)] + [WHOLE["x"][:, 2] > .15]; TEACH.close = [X(np.random.default_rng(0).choice(np.flatnonzero(a), 400)).long() for a in f_]
+    f_ = [WHOLE["head"] > .5] + [WHOLE["hand"] & ((WHOLE["x"][:, 0] > 0) == a) for a in (True, False)] + [WHOLE["x"][:, 2] > .15]; TEACH.close = [X(np.random.default_rng(0).choice(np.flatnonzero(a if a.any() else f_[0]), 400)).long() for a in f_]
 for it in range(1, steps + 1):
     p = it / steps
-    if TEACH is not None and (it % 500 == 0 or it == 200): TEACH.learn()
+    if TEACH is not None and (it == 200 or it % 500 == 0 and it <= .6 * steps): TEACH.learn()
     if o["brush"] and it == int(o["brush"] * steps):
         G = by_brush()
         if G is not None:
@@ -358,7 +359,7 @@ for it in range(1, steps + 1):
             if G["name"] == "means": G["lr"] = 1.6e-4 * s * .01 ** p
     y, pm, u = truth(q, sc); teach = u if paints(q) or ALONE else u * (F.max_pool2d((pm > .3).float()[None, None], 9, 1, 4)[0, 0])
     if q in GRIP: teach = teach * (1 + o["grip"] * F.interpolate(GRIP[q].to(dev)[None, None], size=teach.shape, mode="bilinear")[0, 0])
-    a = placed(q, who=WHO); rgb, al, _ = shoot(a, V["K"][q], sc); rgb = over(rgb, al, y); paint = torch.where((pm > .5)[..., None], rgb, rgb.detach()) if HELD is not None else rgb  # beside the person there is only wall to learn a colour from
+    a = placed(q, who=WHO); rgb, al, _ = shoot(a, V["K"][q], sc); rgb = over(rgb, al, y); paint = torch.where((pm > .5)[..., None], rgb, rgb.detach()) if HELD is not None and ALONE else rgb  # beside the person there is only wall to learn a colour from
     e = (paint - y).abs().mean(-1); loss = .8 * (e * teach).mean() + .2 * ((1 - ssim(paint, y)) * teach).mean() + .02 * ((1 - al) * u).mean() * (paints(q) and not ALONE)
     if it % 2 == 0:
         inv = (1 / a[0][:, 2:3].clamp_min(.08)).clamp(0, 8) / 4; r2 = shoot(a, V["K"][q], .5, sh=((torch.cat([a[5][:, None], inv, inv ** 2], 1) - .5) / C0)[:, None])[0]; h2 = r2.shape[:2]
@@ -394,13 +395,13 @@ for it in range(1, steps + 1):
         Pe["log_scales"].clamp_(max=math.log(LARGE - .002 * min(1., p / .3)))
         z = Pe["log_scales"]; z.copy_(torch.minimum(z, z.sort(1).values[:, 1:2] + math.log(1.8)))  # no needles: along the line of sight no picture would show them
     if HELD is not None: HELD()
-    if p < .8 and HELD is None:
+    if p < .8 and (HELD is None or not ALONE):
         if not DONE and not ALONE: mcmc.add_noise(Rm, 1.6e-4 * SPAN[0] * .01 ** p, weight=2e3, active=nR)
-        mcmc.add_noise(Pe, 1.6e-4 * SPAN[1] * .01 ** p, weight=2e3, active=nP)
+        if HELD is None: mcmc.add_noise(Pe, 1.6e-4 * SPAN[1] * .01 ** p, weight=2e3, active=nP)
         if it % 100 == 0:
-            for G, O in ((Rm, oR), (Pe, oP))[DONE or ALONE:]: mcmc.relocate(G, .005 if G is Rm else .02, opt=O, active=nR if G is Rm else nP)
+            for G, O in ((Rm, oR), (Pe, oP))[DONE or ALONE:2 - (HELD is not None)]: mcmc.relocate(G, .005 if G is Rm else .02, opt=O, active=nR if G is Rm else nP)
             if not DONE and not ALONE: nR = mcmc.grow(Rm, min(o["room"], int(nR * 1.05) + 1), nR, opt=oR)
-            nP = mcmc.grow(Pe, min(o["person"], int(nP * 1.05) + 1), nP, opt=oP)
+            if HELD is None: nP = mcmc.grow(Pe, min(o["person"], int(nP * 1.05) + 1), nP, opt=oP)
     if it % 100 == 0:
         hold = bind(Pe["means"][:nP].detach())
         if BODY is not None:

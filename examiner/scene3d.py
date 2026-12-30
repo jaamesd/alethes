@@ -803,7 +803,7 @@ def called_flat(d):
         return False
 
 
-MADE = 4  # raised when scenes made before should be made anew; the old one is shown until then
+MADE = 5  # raised when scenes made before should be made anew; the old one is shown until then
 
 
 def older(done):
@@ -853,12 +853,21 @@ def rig(w, roomed=None):
             except (SystemExit, OSError) as e:
                 if isinstance(e, InterruptedError):
                     raise
-                if learned:
+                dressed = os.path.join(w, "views", "dressed.npz")
+                if learned or program == "scene/net.py" and os.path.exists(dressed):
                     log(f"{program} failed, the body is made from the pictures alone: {e}")
                     plain = True
-                    if os.path.exists(os.path.join(w, "views", "dressed.npz")):
-                        os.remove(os.path.join(w, "views", "dressed.npz"))
-                    continue
+                    if os.path.exists(dressed):
+                        os.remove(dressed)
+                    if learned:
+                        continue
+                    try:
+                        step(w, venv, program)
+                        continue
+                    except (SystemExit, OSError) as again:
+                        if isinstance(again, InterruptedError):
+                            raise
+                        e = again
                 if program in BETTER:
                     log(f"{program} failed, {BETTER[program]}: {e}")
                     continue
@@ -888,7 +897,7 @@ def fine(w, least=WORTH_SHOWING):
     if not measured(made):
         log("the person was measured in too few held-out frames")
         return False
-    if min(made["held_out_db"].values()) < least:
+    if not all(v >= least for v in made["held_out_db"].values()):  # nor what is no number
         log(f"held-out frames come back at {made['held_out_db']} dB, which is too little")
         return False
     if made.get("cover", 1.0) < COVER:
@@ -964,7 +973,7 @@ def whole(d, w, flat):
         body = new()
     with open(os.path.join(w, "fit", "scene.json")) as f:
         made = json.load(f)
-    if min(made["held_out_db"].values()) < WORTH_SHOWING or not measured(made):
+    if not all(v >= WORTH_SHOWING for v in made["held_out_db"].values()) or not measured(made):
         files = with_room(w) if body else None
         return files, None if files else f"held-out frames come back at {made['held_out_db']} dB" + ("" if measured(made) else ", the person in too few of them")
     if body:

@@ -43,7 +43,7 @@ def join(old, new, head, body, room="fit", back=None):
     if back is not None and back.any():
         s["body"] |= dict(count=int(body.sum() + back.sum()), back=int(back.sum()))  # they come last
     # each number is of its own fit's kept-out frames; the joined scene has none of its own
-    s["held_out_db"] = dict(room=(b if room == "net" else a)["held_out_db"]["room"], person=min(a["held_out_db"]["person"], b["held_out_db"]["person"]))
+    s["held_out_db"] = dict(room=(b if room == "net" else a)["held_out_db"]["room"], person=min(f["held_out_db"]["person"] for f, of in ((a, head), (b, body)) if of.any() or not head.any() and not body.any()))
     data = ra.tobytes() + pa[head].tobytes() + pb[body].tobytes() + (b"" if back is None else pb[back].tobytes())
     return s, data + b"\0" * (len(data) % 2) + paths
 

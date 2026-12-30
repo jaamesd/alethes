@@ -95,7 +95,9 @@ if __name__ == "__main__":
             continue
         tone = np.median(im[(keep > 200) if mirror else (keep > 200) & (hm > 0)], 0) + 1.0
         T = B.turn[int(V["i"][q])]
-        like = np.r_[(T[k_head].T @ V["R"][q].T @ [0, 0, 1]) / 0.35, *([(T[a_].T @ V["R"][q].T @ [0, 0, 1]) / 0.8 for a_ in arms] if mirror else [])]
+        at = B.at(int(V["i"][q]))[0]
+        side = lambda b: T[b].T @ (lambda d: d / np.linalg.norm(d))(V["C"][q] - at[own == b].mean(0))  # which side of a part the lens sees
+        like = np.r_[side(k_head) / 0.35, *([side(a_) / 0.8 for a_ in arms] if mirror else [])]
         area = float((keep > 127).mean())
         rows[mirror].append((sharp * area**0.5 * (0.5 + bare if not mirror else 1.0) * (0.3 + whole), like, q, tone))
         made[q] = lambda gain, im=im, a=a, box=(x0, x1, y0, y1): fit(((im * gain).clip(0, 255) * a + 255 * (1 - a))[box[2] : box[3], box[0] : box[1]].astype(np.uint8))

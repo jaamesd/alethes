@@ -63,6 +63,8 @@ def shirt():
 
 
 expect("nor a plain shirt with a sharp edge", on_lens(shirt()) is None)
+edge = np.full((640, 360, 3), 205, np.uint8)
+expect("nor a hard edge, wherever it falls", all(on_lens([np.vstack([edge[:k], edge[k:] // 3])] * 30) is None for k in range(508, 516)))
 free = filmed(1, (180, 320), (360, 640), cover=truth)
 expect("what is covered was not filmed", (free == ~truth).all())
 half = filmed(2, (180, 320), (360, 640), cover=truth)

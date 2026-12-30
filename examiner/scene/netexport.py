@@ -169,7 +169,7 @@ def on_the_phone():
         i = I[len(I) // 2]; d = np.zeros((len(own), 3)); d[J] = up[:, None] * Z["R"][0][i][:, 2]; back = bent(i, d); move[J] = back[J] / np.maximum(np.linalg.norm(back[J], axis=1, keepdims=True), 1e-9) * np.abs(up)[:, None]; count += len(J)
     print("pieces of fingers brought out onto the phone", count, "mostly by mm", round(1000 * float(np.median(np.linalg.norm(move[move.any(1)], axis=1))), 1) if count else 0)
     return move
-P["means"] = P["means"] + on_the_phone()
+if not q.get("whole"): P["means"] = P["means"] + on_the_phone()  # a learned hand has its form already
 use = np.arange(0, len(Cs), 6); fp = 0
 for i in use:
     x = bent(int(V["i"][i])); y = (x - Cs[i]) @ Rs[i].T; u = y[:, :2] / np.maximum(y[:, 2:], .02) * [Ks[i][0, 0], Ks[i][1, 1]] + Ks[i][:2, 2]; on = (y[:, 2] > .05) & (u > 0).all(1) & (u < [720, 1280]).all(1); d = Cs[i] - x; fp = fp + bent(int(V["i"][i]), d / np.linalg.norm(d, axis=1, keepdims=True)) * on[:, None]
@@ -182,7 +182,7 @@ def on_skin(x):  # a hand whose arm was hidden hangs apart from the rest and is 
     if not os.path.exists(src + "/body.npz"): return np.zeros(len(x), bool)
     from skin import Body
     return Body(src + "/body.npz").tree.query(x)[0] < .02
-keep = (alpha(P) > .02) & (np.linalg.norm(fp, axis=1) > 0) & (on_skin(P["means"]) | ~alone(P["means"], alpha(P), .02, .02, np.exp(P["log_scales"]).max(1))); P = {k: v[keep] for k, v in P.items()}; fp = fp[keep]; hold = hold[keep]
+keep = (alpha(P) > .02) & (bool(q.get("whole")) | (np.linalg.norm(fp, axis=1) > 0)) & (on_skin(P["means"]) | ~alone(P["means"], alpha(P), .02, .02, np.exp(P["log_scales"]).max(1))); P = {k: v[keep] for k, v in P.items()}; fp = fp[keep]; hold = hold[keep]
 def confirmed(x, wide):  # how often a place of the room is where a picture's depth has something, and how often it hangs in front of it
     on, front = np.zeros(len(x)), np.zeros(len(x))
     for i in np.flatnonzero(~V["apart"] & (V["seen"] >= 12) & ~kept_out(V["i"])):
@@ -236,7 +236,7 @@ if "shown" in P and not q.get("whole") and float(o.get("unseen", 1)):  # a piece
                 on = B_.share(B_.tree, P["means"])[0][:, [a.startswith(("finger", "metacarpal", "wrist")) and a.endswith(side) for a in B_.names]].sum(1) > .5; plain = on & (own[:, 0] > .5) & (alpha(P) > .3)
                 if plain.sum() > 40: b_ = skin_[on].mean(1).clip(.02); up = np.maximum(1, np.median(skin_[plain].mean(1)) / b_); skin_[on] *= 1 + (up[:, None] - 1) * np.maximum(1 - own[on], (size_[on, None] > 90) * .6); print("hand" + side, "hardly seen and too dark %.2f" % ((up > 1.1) & (own[on, 0] < .5)).mean())
 fill = np.ones(len(node)) if face_ is None else bare_arms(face_)
-pr, br = pack(R, tone(R, "lr"), octa(fr)); pp, bp = pack(P, skin_, octa(fp), P["part"])
+pr, br = pack(R, tone(R, "lr"), octa(fr)); pp, bp = pack(P, skin_, octa(fp) * (not q.get("whole")), P["part"])
 A = nx / f0; lo, hi = A.min((0, 1)), A.max((0, 1)); sg = np.sign((nq[1:] * nq[:-1]).sum(-1)); sg = np.concatenate([np.ones((1, nq.shape[1])), np.cumprod(np.where(sg == 0, 1, sg), 0)]); nq = nq * sg[..., None]
 net = np.concatenate([(nq * 32767).round(), ((A - lo) / (hi - lo) * 65534 - 32767).round()], -1).astype("<i2").tobytes()
 pad = b"\0" * ((len(br) + len(bp)) % 2)

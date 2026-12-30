@@ -10,6 +10,7 @@ sys.path[0] = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 import sys, time, numpy as np
 from scipy.spatial.transform import Rotation as Ro
 from scipy.sparse import lil_matrix, csr_matrix
+from scene.byface import agrees, few, pairs
 
 w = sys.argv[1]
 Z = np.load(w + "/marks.npz")
@@ -80,8 +81,10 @@ if os.path.exists(w + "/codes.npz"):
 SCREEN = np.array([0.0112, 0.0655, 0.0])  # the screen's centre as the front camera sees it, metres
 # the back lens from the front one, and how surely, in the front camera's axes; the LED shows which of the two back lenses it is
 LENS, LENS_ = np.array([-0.02, 0, -0.008]), np.array([0.01, 0.01, 0.001])  # a phone is only so thick
+LED, LED_ = np.zeros(3), np.array([0.025, 0.025, 0.004])  # the light from the back lens, likewise
 if os.path.exists(w + "/codes.npz") and "lens=0" not in sys.argv and str(np.load(w + "/codes.npz").get("device", "")) == "iPhone17,3":
     LENS, LENS_ = np.array([-0.0150, 0.0195, -0.0080]), np.array([0.00001, 0.00001, 0.00001])  # held: left 0.2 mm, twenty thousand points of the wall pulled it 9 mm away
+    LED, LED_ = np.array([-0.0177, -0.0116, -0.0020]), np.array([0.0003, 0.0003, 0.0005])  # where three recordings with codes to tell the distance have it; let free, it takes any distance
 # start: mirror plane and phone positions
 N = []
 for (c, i), (R, t) in V.items():
@@ -235,6 +238,7 @@ told_ = T["evened"] if "evened" in T.files else np.zeros(2, bool)
 told_ = told_ | ("zoom=0" in sys.argv)
 ZOOM, ZOOM_ = np.where(told_, 0.0, 0.009), np.where(told_, 0.0005, 0.006)
 NEAR = np.stack([~sides[c + "_direct"].astype(bool) & ~(sides[c + "_apart"].astype(bool) if c + "_apart" in sides.files else False) for c in cams]).astype(float)
+FOCAL_ = np.where(told_, 0.004, 0.03)[: len(cams)]  # where the phone told it, it is known better
 LATER = (T["tb"] - T["t"]) * ("late=0" not in sys.argv) if "b" in cams else np.zeros(n)  # the back picture is not taken at the same moment as the front one
 
 
@@ -305,6 +309,8 @@ def marks(x):  # where the phone's own marks should appear, in the front and the
     return out
 
 
+by_face = pairs(Z, sides, G, cams, LENS) if have and "face=0" not in sys.argv else (np.zeros(0, int), np.zeros((0, 3)), np.zeros((0, 3)))
+hi, half, HALF_ = few(*by_face[:2], m if have else np.zeros(3))  # half way between the face and its image stands the mirror
 SP = 0.001
 LOOSE = next((float(a[6:]) for a in sys.argv if a.startswith("loose=")), 1.0)  # how much less a point of the wall counts than one of the room
 less_d, less_v = np.where(np.arange(len(ci)) < nd0, 1.0, 1 / LOOSE)[:, None], np.where(np.arange(len(cj)) < nv0, 1.0, 1 / LOOSE)[:, None]
@@ -329,13 +335,14 @@ def res(x):
             (x[a0 : a0 + 3] - LENS) / LENS_,
             X.ravel() / 30.0,
             ba / 0.03,
-            x[a0 + 10 : a0 + 12] / 0.03,
+            x[a0 + 10 : a0 + 12] / FOCAL_,
             x[a0 + 12 : a0 + 14] / 0.05,
             [x[a0 + 6] / 0.01],
             (x[a0 + 14 : a0 + 17] - SCREEN) / [0.010, 0.006, 0.002],
-            x[a0 + 17 : a0 + 20] / [0.025, 0.025, 0.004],
+            (x[a0 + 17 : a0 + 20] - LED) / LED_,
             x[a0 + 20 : a0 + 24] / 0.015,
             (x[a0 + 24 : a0 + 26] - ZOOM) / ZOOM_,
+            ((s[hi, :3] + half) @ plane(x)[0] - x[a0 + 5]) / (HALF_ * max(1, len(hi)) ** 0.5) if len(hi) else [],
         ]
     )
     return e
@@ -343,7 +350,7 @@ def res(x):
 
 # sparsity
 nd, nv, nq, nl_ = len(ci), len(cj), len(cq), len(lq)
-rowsN = 2 * nd + 2 * nv + 2 * nq + 2 * nl_ + 3 * (n - 1) * 2 + 6 * n + 3 + 3 * np_ + 3 + 4 + 1 + 6 + 4 + 2
+rowsN = 2 * nd + 2 * nv + 2 * nq + 2 * nl_ + 3 * (n - 1) * 2 + 6 * n + 3 + 3 * np_ + 3 + 4 + 1 + 6 + 4 + 2 + len(hi)
 S = lil_matrix((rowsN, nx), dtype=np.int8)
 
 
@@ -395,6 +402,9 @@ for q in range(4):
 S[r0 + 7, a0 + 6] = 1
 for q in range(12):
     S[r0 + 8 + q, a0 + 14 + q] = 1
+for k, i in enumerate(hi):
+    for q in (O * i, O * i + 1, O * i + 2, a0 + 3, a0 + 4, a0 + 5):
+        S[r0 + 20 + k, q] = 1
 from concurrent.futures import ThreadPoolExecutor
 
 from scipy.optimize._numdiff import group_columns
@@ -635,6 +645,11 @@ if len(cq) and not WALL:  # half way between the screen and its image stands the
             D_.append(m @ (Cc[i] + Gc[0, i] @ (SCREEN + t_ / 1000) / 2))
     print("mirror by the codes at m", np.round(np.percentile(D_, [10, 50, 90]), 3), "by the room", np.round(d_, 3))
     x0[a0 + 5] = np.median(D_)
+if len(hi) and not WALL:
+    by_ = float(np.median((Cc[hi] + half) @ m))
+    print("mirror by the face at m", round(by_, 3), "give or take", round(HALF_, 3), "by the rest", round(float(x0[a0 + 5]), 3))
+    if not len(cq):
+        x0[a0 + 5] = by_
 if WALL:
     x0, is_led[:] = from_, led0
 x, cost = solve(x0, (40, 12))
@@ -837,6 +852,12 @@ if have:
     print("room points filmed both ways %d, %d looks in the glass, the half left out missed by %.1f px" % both)
     if both[0] >= 60 and both[1] >= 300 and both[2] < 2.5:
         sure = max(sure, 0.5)
+    I_, h_, g_ = by_face
+    if len(I_):
+        off_ = agrees(st[I_, :3], h_, g_, q, dd)
+        print("the face seen both ways in", len(I_), "pictures, its image off by a share of", round(off_, 3))
+        if len(I_) >= 15 and off_ < 0.12:
+            sure = max(sure, 0.5)
 q_["sure"] = sure
 np.savez(w + "/poses.npz", **q_)
 print("mirror confirmed by %.3f of what was followed on its side" % sure)

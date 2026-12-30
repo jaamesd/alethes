@@ -18,7 +18,7 @@ def zooms(T, P, side, cams):
     return out
 
 
-def on_lens(pictures, flat=0.02, steady=0.006, same=0.85, least=0.004, sharp=1.9):
+def on_lens(pictures, flat=0.02, steady=0.006, same=0.85, least=0.004, sharp=2.8):
     """What sits on the lens, a finger mostly: True there, or None. It never gets sharp, and its soft rim stays where it is whatever goes past.
     A plain ceiling is as flat, but has no rim that stays; a plain shirt has one, at its collar, but one that gets sharp. How far it goes is told by its shading, which always runs the same way."""
     w, h = 90, 160
@@ -42,7 +42,7 @@ def on_lens(pictures, flat=0.02, steady=0.006, same=0.85, least=0.004, sharp=1.9
     plain = cv2.dilate(np.percentile(G, 90, axis=0), square(3)) < flat
     stays = cv2.dilate(np.percentile(G, 15, axis=0), square(9)) > steady
     oneway = np.linalg.norm(np.mean(U, 0), axis=0) > same
-    fine = np.percentile(fine, 90, axis=0)
+    fine = cv2.dilate(np.percentile(fine, 90, axis=0).astype(np.float32), square(9))  # at its sharpest thereabouts: the rim is not found to the pixel
     many, label = cv2.connectedComponents(cv2.morphologyEx(plain.astype(np.uint8), cv2.MORPH_OPEN, square(3)))
     out = np.zeros((h, w), bool)
     for k in range(1, many):
